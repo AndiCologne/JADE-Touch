@@ -862,6 +862,9 @@ bool fetchDepartures(int i) {
     if (s.line.length() && !s.line.equalsIgnoreCase(st["routeShortName"] | "")) continue;
     time_t t = parseIsoUtc(st["place"]["departure"] | "");
     if (!t) continue;
+    bool dup = false;  // the timetable data sometimes lists the same departure twice (two trip ids)
+    for (int m = 0; m < D.n; m++) dup |= D.t[m] == t;
+    if (dup) continue;
     int k = D.n < 4 ? D.n++ : 4;
     while (k > 0 && D.t[k - 1] > t) { if (k < 4) D.t[k] = D.t[k - 1]; k--; }
     if (k < 4) D.t[k] = t;
