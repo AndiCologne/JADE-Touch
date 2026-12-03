@@ -4,7 +4,7 @@
 // weather, 3-day forecast, rain countdown (Open-Meteo), sun, public transport departures (Transitous / MOTIS),
 // waste collection dates (AWB Köln), world news (tagesschau), QR code to the settings page, DAX and NASDAQ
 // Composite (Yahoo Finance), clock. New: swipe between pages, "Vorlesen" button reads the page aloud
-// (German neural voice from the JADE speech service on the local network, Google Translate voice as fallback, see README).
+// (Google Translate voice, optionally a neural voice from the JADE speech service on the local network, see README).
 // Web settings at http://jade-touch.local (iOS Settings style). WLAN setup via hotspot "JADE-Touch-Setup".
 // Firmware updates over WLAN with ArduinoOTA (password in secrets.h).
 
@@ -86,7 +86,7 @@ struct Lock { Lock() { xSemaphoreTakeRecursive(mtx, portMAX_DELAY); } ~Lock() { 
 const int W = 320, H = 240, FOOT = 204;
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.0";
+const char *FW_VERSION = "1.1";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -1240,7 +1240,8 @@ void ttsRun(void *) {
       h.end();
     }
   }
-  if (ttsText.length() && !ttsStop && cfg.fallback && (!usePi || err.length())) {
+  // Google voice: the standard voice without a speech service, and the fallback when it is unreachable
+  if (ttsText.length() && !ttsStop && (!ttsUrl.length() || (cfg.fallback && (!usePi || err.length())))) {
     if (err.length() && !wasDown) toast("Ausweichstimme aktiv");
     free(buf); buf = nullptr;
     err = speakFallback(ttsText);
@@ -1268,7 +1269,7 @@ void ttsRun(void *) {
   vTaskDelete(nullptr);
 }
 
-bool canSpeak() { return cfg.tts.length() || cfg.fallback; }
+bool canSpeak() { return true; }  // the Google voice needs no setup
 
 void speak(const String &text) {
   if (ttsState) { ttsStop = true; return; }  // second tap stops
@@ -2208,6 +2209,12 @@ void handleSpeak() {  // POST /api/speak [text=...]: read the given text or the 
   server.send(200, "text/plain", "ok");
 }
 
+void handleRestart() {
+  server.send(200, "text/plain", "ok");
+  delay(500);
+  ESP.restart();
+}
+
 void handleWifiReset() {
   server.send(200, "text/plain", "ok");
   delay(500);
@@ -2375,6 +2382,7 @@ void setup() {
     server.send(200, "application/json", String("{\"l\":") + (int)lroundf(m) + ",\"t\":" + (int)lroundf(micThreshold()) + ",\"s\":" + asleep + "}");
   });
   server.on("/wifi", HTTP_POST, handleWifiReset);
+  server.on("/api/restart", HTTP_POST, handleRestart);
   server.begin();
 
   String ip = WiFi.localIP().toString();

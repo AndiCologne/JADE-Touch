@@ -140,18 +140,18 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 <h2>Vorlesen</h2>
 <div class="group">
   <label class="row"><span class="t">Seiten automatisch vorlesen<small>Jede neue Seite wird vorgelesen, außer im Nachtmodus</small></span><input type="checkbox" class="sw" id="auto"></label>
-  <label class="row"><span class="t">Stimme</span><select class="f" id="voice"></select></label>
+  <label class="row piOnly"><span class="t">Stimme</span><select class="f" id="voice"></select></label>
   <div class="row slider">
     <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/></svg>
     <input id="vol" type="range" min="0" max="100" aria-label="Lautstärke">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </div>
-  <label class="row"><span class="t">Sprachdienst</span><input class="f" id="tts" placeholder="http://raspberrypi:8765" autocomplete="off"></label>
-  <label class="row"><span class="t">Ausweichstimme<small>Google-Stimme aus dem Internet, wenn der Sprachdienst nicht erreichbar ist</small></span><input type="checkbox" class="sw" id="fb"></label>
+  <label class="row"><span class="t">Sprachdienst<small>Optional</small></span><input class="f" id="tts" placeholder="Keiner" autocomplete="off"></label>
+  <label class="row piOnly"><span class="t">Ausweichstimme<small>Google-Stimme, wenn der Sprachdienst nicht erreichbar ist</small></span><input type="checkbox" class="sw" id="fb"></label>
   <button class="row link" id="try">Probehören</button>
   <button class="row link" id="readNow">Aktuelle Seite vorlesen</button>
 </div>
-<p class="foot">Die Taste „Vorlesen“ unten rechts auf dem Display liest die gezeigte Seite vor. Während die Stimme spricht, heißt sie „Stumm“ und beendet die Ansage (und das automatische Vorlesen). Lange drücken schaltet das automatische Vorlesen ein oder aus. Die Sprache erzeugt der JADE-Sprachdienst im Heimnetz mit einer Microsoft-Neural-Stimme. Ist er nicht erreichbar (oder keiner eingetragen), spricht die Ausweichstimme: Dann geht der vorzulesende Text an Google Translate, ohne Konto oder Schlüssel. Sie klingt einfacher, und die gewählte Stimme gilt nur für den Sprachdienst.</p>
+<p class="foot">Die Taste „Vorlesen“ unten rechts auf dem Display liest die gezeigte Seite vor. Während die Stimme spricht, heißt sie „Stumm“ und beendet die Ansage (und das automatische Vorlesen). Lange drücken schaltet das automatische Vorlesen ein oder aus. Gesprochen wird mit der Stimme von Google Translate: Der vorzulesende Text geht dafür an Google, ohne Konto oder Schlüssel. Wer eine natürlicher klingende Stimme möchte, kann den optionalen JADE-Sprachdienst im Heimnetz betreiben und hier eintragen (siehe README).</p>
 
 <h2>Eilmeldungen</h2>
 <div class="group">
@@ -213,8 +213,8 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 </div>
 
 <h2></h2>
-<div class="group"><button class="row btn" id="wifi">WLAN neu einrichten</button></div>
-<p class="foot">Löscht den WLAN-Zugang. Danach öffnet das Display den Hotspot „JADE-Touch-Setup“.</p>
+<div class="group"><button class="row link" id="restart" style="justify-content:center">JADE neu starten</button><button class="row btn" id="wifi">WLAN neu einrichten</button></div>
+<p class="foot">Neu starten behält alle Einstellungen, die Seite verbindet sich danach von selbst wieder. „WLAN neu einrichten“ löscht den WLAN-Zugang. Danach öffnet das Display den Hotspot „JADE-Touch-Setup“.</p>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -319,6 +319,7 @@ function render(){
   renderStops();
   const vs=$('#voice');if(!vs.options.length)(c.voices||[]).forEach(v=>vs.add(new Option(v.n,v.id)));
   setVal('#voice',c.voice);setVal('#tts',c.tts);if(document.activeElement!==$('#auto'))$('#auto').checked=c.auto;if(document.activeElement!==$('#fb'))$('#fb').checked=c.fb;
+  document.querySelectorAll('.piOnly').forEach(e=>e.classList.toggle('hide',!c.tts));
   if(document.activeElement!==$('#vol')){$('#vol').value=c.vol;paintRange()}
   if(document.activeElement!==$('#sby'))$('#sby').checked=c.sby;
   if(document.activeElement!==$('#alarm'))$('#alarm').checked=c.alarm;
@@ -458,6 +459,11 @@ $('#ne').onchange=()=>save({ne:$('#ne').value});
 ['place','lat','lon','router'].forEach(k=>{const e=$('#'+k);
   e.onchange=()=>save({[k]:e.value.trim()});
   e.onkeydown=ev=>{if(ev.key==='Enter')e.blur()}});
+$('#restart').onclick=async()=>{
+  if(!confirm('JADE Touch neu starten? Das Display ist etwa 15 Sekunden lang nicht erreichbar.'))return;
+  try{await fetch('/api/restart',{method:'POST'})}catch(e){}
+  toast('Startet neu …');
+};
 $('#wifi').onclick=async()=>{
   if(!confirm('WLAN-Zugang löschen? Das Display ist danach nicht mehr erreichbar, bis du es über den Hotspot „JADE-Touch-Setup“ neu verbindest.'))return;
   try{await fetch('/wifi',{method:'POST'})}catch(e){}
