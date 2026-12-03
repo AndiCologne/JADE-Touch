@@ -1572,7 +1572,10 @@ void pageClock() {
   txt(hm, x, 112, &fClock, C_LBL);
   txt(ss, x + w1 + 8, 112, &fB25, C_SEC);
   String date = String(WDAY_LONG[l.tm_wday]) + ", " + l.tm_mday + ". " + MONTH[l.tm_mon];
-  txtC(date, 160, 156, &fB20, C_LBL);
+  const lgfx::IFont *df = &fB20;  // "Donnerstag, 30. September" is too wide for the large font
+  if (tw(date, df) > 292) df = &fB17;
+  if (tw(date, df) > 292) df = &fB14;
+  txtC(date, 160, 156, df, C_LBL);
   txtC(String(l.tm_year + 1900) + "  ·  Kalenderwoche " + isoWeek(l), 160, 188, &fR17, C_SEC);
 }
 
