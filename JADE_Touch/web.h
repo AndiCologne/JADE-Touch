@@ -140,18 +140,15 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 <h2>Vorlesen</h2>
 <div class="group">
   <label class="row"><span class="t">Seiten automatisch vorlesen<small>Jede neue Seite wird vorgelesen, außer im Nachtmodus</small></span><input type="checkbox" class="sw" id="auto"></label>
-  <label class="row piOnly"><span class="t">Stimme</span><select class="f" id="voice"></select></label>
   <div class="row slider">
     <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/></svg>
     <input id="vol" type="range" min="0" max="100" aria-label="Lautstärke">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </div>
-  <label class="row"><span class="t">Sprachdienst<small>Optional</small></span><input class="f" id="tts" placeholder="Keiner" autocomplete="off"></label>
-  <label class="row piOnly"><span class="t">Ausweichstimme<small>Google-Stimme, wenn der Sprachdienst nicht erreichbar ist</small></span><input type="checkbox" class="sw" id="fb"></label>
   <button class="row link" id="try">Probehören</button>
   <button class="row link" id="readNow">Aktuelle Seite vorlesen</button>
 </div>
-<p class="foot">Die Taste „Vorlesen“ unten rechts auf dem Display liest die gezeigte Seite vor. Während die Stimme spricht, heißt sie „Stumm“ und beendet die Ansage (und das automatische Vorlesen). Lange drücken schaltet das automatische Vorlesen ein oder aus. Gesprochen wird mit der Stimme von Google Translate: Der vorzulesende Text geht dafür an Google, ohne Konto oder Schlüssel. Wer eine natürlicher klingende Stimme möchte, kann den optionalen JADE-Sprachdienst im Heimnetz betreiben und hier eintragen (siehe README).</p>
+<p class="foot">Die Taste „Vorlesen“ unten rechts auf dem Display liest die gezeigte Seite vor. Während die Stimme spricht, heißt sie „Stumm“ und beendet die Ansage (und das automatische Vorlesen). Lange drücken schaltet das automatische Vorlesen ein oder aus. Gesprochen wird mit der Stimme von Google Translate: Der vorzulesende Text geht dafür an Google, ohne Konto oder Schlüssel.</p>
 
 <h2>Eilmeldungen</h2>
 <div class="group">
@@ -159,6 +156,22 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
   <button class="row link" id="brkTest">Eilmeldung testen</button>
 </div>
 <p class="foot">Die Seite „Eilmeldung“ erscheint nur, wenn die tagesschau eine Eilmeldung herausgibt (geprüft alle 2 Minuten). Dann unterbricht JADE Touch die Anzeige, weckt das Display aus dem Standby, spielt den Warnton und zeigt die Meldung mindestens eine Minute lang. Danach bleibt sie in der Seitenfolge, bis die tagesschau sie zurücknimmt. Ist „Seiten automatisch vorlesen“ an, wird sie nach dem Ton vorgelesen. Der Test zeigt eine Probemeldung für drei Minuten.</p>
+
+<h2>Warnungen (NINA)</h2>
+<div class="group">
+  <label class="row"><span class="t" style="flex:none">Region</span><input class="f" id="ninaQ" placeholder="Ort oder PLZ" autocomplete="off" enterkeyhint="search"></label>
+  <div id="ninaHits"></div>
+  <label class="row"><span class="t">Sirene<small>Bei neuen Warnungen, nachts nur bei großer Gefahr</small></span><input type="checkbox" class="sw" id="ninaAlarm"></label>
+  <label class="row"><span class="t">Unwetter des DWD<small>Nur Unwetter und extremes Unwetter</small></span><input type="checkbox" class="sw" id="ninaDwd"></label>
+  <button class="row link" id="ninaTest">Warnung testen</button>
+</div>
+<p class="foot">Die Seite „Warnung (NINA)“ erscheint nur, wenn für deinen Kreis oder deine kreisfreie Stadt eine Warnung vorliegt, wie in der Warn-App NINA des Bundesamts für Bevölkerungsschutz: Katastrophenschutz (MoWaS, KATWARN, BIWAPP), Polizei und Hochwasserzentralen, auf Wunsch auch Unwetter. Geprüft wird alle 2 Minuten. Bei einer neuen Warnung unterbricht JADE Touch die Anzeige, weckt das Display und heult wie eine Feuerwehrsirene. Entwarnungen lassen die Seite verschwinden. Zum Ändern der Region Ort oder Postleitzahl eintippen und den Kreis antippen.</p>
+
+<h2>Aktien</h2>
+<div class="group" id="qsA"></div>
+<h2>ETFs</h2>
+<div class="group" id="qsE"></div>
+<p class="foot">Links der Name auf dem Display, rechts das Kürzel bei Yahoo Finance. Mit „.DE“ am Ende kommt der Kurs von Xetra in Euro, zum Beispiel SAP.DE oder EUNL.DE. Das Kürzel einer Aktie oder eines ETFs findest du auf finance.yahoo.com.</p>
 
 <h2>Nachtmodus</h2>
 <div class="group">
@@ -317,12 +330,14 @@ function render(){
   $('#nbRow').classList.toggle('hide',c.noff);
   $('#nightNow').textContent=c.nt?(st.sys.night?'Jetzt aktiv':'Aus bis '+String(c.nf).padStart(2,'0')+':00 Uhr'):'';
   renderStops();
-  const vs=$('#voice');if(!vs.options.length)(c.voices||[]).forEach(v=>vs.add(new Option(v.n,v.id)));
-  setVal('#voice',c.voice);setVal('#tts',c.tts);if(document.activeElement!==$('#auto'))$('#auto').checked=c.auto;if(document.activeElement!==$('#fb'))$('#fb').checked=c.fb;
-  document.querySelectorAll('.piOnly').forEach(e=>e.classList.toggle('hide',!c.tts));
+  if(document.activeElement!==$('#auto'))$('#auto').checked=c.auto;
   if(document.activeElement!==$('#vol')){$('#vol').value=c.vol;paintRange()}
   if(document.activeElement!==$('#sby'))$('#sby').checked=c.sby;
   if(document.activeElement!==$('#alarm'))$('#alarm').checked=c.alarm;
+  if(document.activeElement!==$('#ninaAlarm'))$('#ninaAlarm').checked=c.ninaAlarm;
+  if(document.activeElement!==$('#ninaDwd'))$('#ninaDwd').checked=c.ninaDwd;
+  if(!ninaEdit)setVal('#ninaQ',c.ninaName);
+  renderQs();
   const cy=$('#cyc');if(!cy.options.length)for(let i=1;i<=10;i++)cy.add(new Option(i+(i>1?' Durchläufe':' Durchlauf'),i));
   setVal('#cyc',c.cyc);
   if(document.activeElement!==$('#sens')){$('#sens').value=c.sens;paintRange()}
@@ -351,6 +366,56 @@ async function wasteLookup(){
     save({ws:a.street_code,wn:a.building_number_plain||m[1],wa:a.building_number_addition||m[2],
       wl:a.street_name+' '+a.building_number+', '+a.zipcode+' '+a.district},'Adresse gespeichert');
   }catch(e){toast('AWB nicht erreichbar')}
+}
+
+// ---- NINA region: place or postcode -> district key via OpenPLZ API (open data, allows browser requests)
+let ninaEdit=false,nTimer;
+function nHit(html,fn){const b=document.createElement('button');b.className='row pick';b.innerHTML=html;b.onclick=fn;$('#ninaHits').appendChild(b)}
+function nNote(t){$('#ninaHits').innerHTML='';nHit('<span class="t" style="color:var(--sec)">'+esc(t)+'</span>',()=>{})}
+$('#ninaQ').onfocus=()=>{ninaEdit=true;$('#ninaQ').select()};
+$('#ninaQ').oninput=()=>{clearTimeout(nTimer);nTimer=setTimeout(ninaSearch,400)};
+$('#ninaQ').onkeydown=ev=>{if(ev.key==='Enter'){clearTimeout(nTimer);ninaSearch()}};
+$('#ninaQ').onblur=()=>setTimeout(()=>{if(ninaEdit&&document.activeElement!==$('#ninaQ')){ninaEdit=false;$('#ninaHits').innerHTML='';$('#ninaQ').value=st.cfg.ninaName}},300);
+async function ninaSearch(){
+  const q=$('#ninaQ').value.trim();if(q.length<3){$('#ninaHits').innerHTML='';return}
+  nNote('Suche …');
+  try{
+    const u='https://openplzapi.org/de/Localities?'+(/^\d{5}$/.test(q)?'postalCode=':'name=')+encodeURIComponent(q)+'&pageSize=50';
+    const r=await (await fetch(u)).json(),m=new Map();
+    r.forEach(l=>{const d=l.district||{key:l.municipality.key.slice(0,5),name:l.municipality.name,type:l.municipality.type};
+      if(!m.has(d.key))m.set(d.key,{key:d.key,name:d.name.replace(/, Stadt$/,''),type:d.type,place:l.name,st:l.federalState.name})});
+    $('#ninaHits').innerHTML='';
+    [...m.values()].slice(0,8).forEach(d=>nHit('<span class="t">'+esc(d.name)+'<small>'+esc(d.type+' · '+d.st+(d.place!==d.name?' · '+d.place:''))+'</small></span><span class="v">+</span>',()=>{
+      ninaEdit=false;$('#ninaHits').innerHTML='';$('#ninaQ').blur();
+      save({ninaArs:d.key+'0000000',ninaName:d.name},'Warnungen für '+d.name)}));
+    if(!m.size)nNote('Nichts gefunden');
+  }catch(e){nNote('Suche nicht möglich – keine Internetverbindung?')}
+}
+$('#ninaAlarm').onchange=()=>save({ninaAlarm:$('#ninaAlarm').checked?1:0},$('#ninaAlarm').checked?'Sirene ein':'Sirene aus');
+$('#ninaDwd').onchange=()=>save({ninaDwd:$('#ninaDwd').checked?1:0},$('#ninaDwd').checked?'Unwetterwarnungen ein':'Unwetterwarnungen aus');
+$('#ninaTest').onclick=async()=>{try{const r=await fetch('/api/nina',{method:'POST'});toast(r.status==409?'Seite „Warnung (NINA)“ ist ausgeschaltet':r.ok?'Probewarnung gesendet':'Fehler');setTimeout(load,800)}catch(e){toast('Display nicht erreichbar')}};
+
+// ---- shares and ETFs: name and Yahoo Finance symbol
+let qsBuilt=false;
+function renderQs(){
+  const q=st.cfg.qs||[];
+  if(!qsBuilt){
+    q.forEach((o,i)=>{
+      const r=document.createElement('div');r.className='row';
+      r.innerHTML='<input class="f qn" style="text-align:left;color:var(--label)" maxlength="20" aria-label="Name"><input class="f qs" style="flex:none;width:9ch" maxlength="20" autocapitalize="characters" aria-label="Kürzel">';
+      r.querySelectorAll('input').forEach(e=>{e.onchange=saveQs;e.onkeydown=ev=>{if(ev.key==='Enter')e.blur()}});
+      $(i<3?'#qsA':'#qsE').appendChild(r);
+    });
+    qsBuilt=true;
+  }
+  const rows=[...document.querySelectorAll('#qsA .row,#qsE .row')];
+  q.forEach((o,i)=>{const r=rows[i];if(!r)return;const n=r.querySelector('.qn'),s=r.querySelector('.qs');
+    if(document.activeElement!==n)n.value=o.n;if(document.activeElement!==s)s.value=o.s});
+}
+function saveQs(){
+  const l=[...document.querySelectorAll('#qsA .row,#qsE .row')].map(r=>({n:r.querySelector('.qn').value.trim(),s:r.querySelector('.qs').value.trim()}));
+  if(l.some(o=>!o.s)){toast('Kürzel fehlt');return}
+  save({qs:JSON.stringify(l)},'Gespeichert');
 }
 
 // ---- departures: stops are chosen from Transitous (open public transport data, allows browser requests)
@@ -440,10 +505,6 @@ async function mic(){if(document.hidden||!st)return;try{const m=await (await fet
 setInterval(mic,400);
 $('#vol').onchange=()=>save({vol:$('#vol').value},'Lautstärke gespeichert');
 $('#auto').onchange=()=>save({auto:$('#auto').checked?1:0},$('#auto').checked?'Automatisches Vorlesen ein':'Automatisches Vorlesen aus');
-$('#fb').onchange=()=>save({fb:$('#fb').checked?1:0},$('#fb').checked?'Ausweichstimme ein':'Ausweichstimme aus');
-$('#voice').onchange=()=>save({voice:$('#voice').value},'Stimme gespeichert');
-$('#tts').onchange=()=>save({tts:$('#tts').value.trim()},'Sprachdienst gespeichert');
-$('#tts').onkeydown=ev=>{if(ev.key==='Enter')$('#tts').blur()};
 async function speakReq(o,msg){try{const r=await fetch('/api/speak',{method:'POST',body:new URLSearchParams(o)});if(!r.ok)throw 0;toast(msg);setTimeout(load,600)}catch(e){toast('Display nicht erreichbar')}}
 $('#try').onclick=()=>speakReq({text:'Hallo, ich bin JADE. So klinge ich, wenn ich dir eine Seite vorlese.'},'Probe wird abgespielt');
 $('#readNow').onclick=()=>speakReq({},'Vorlesen');

@@ -2,9 +2,10 @@
 #include <Arduino.h>
 // Kept in a header so the Arduino prototype generator sees them before the functions that use them.
 struct Quote {
-  const char *title, *symbol, *spoken;
+  String title, symbol;
   bool has; unsigned long okMs; String err;
   double price, prev; uint8_t n; float pts[40];
+  String cur;  // currency from Yahoo, e.g. EUR
 };
 
 // One departure board row: a stop platform (fixes the direction) and a line
@@ -30,6 +31,12 @@ struct BreakData {  // tagesschau Eilmeldung
   bool has = false; unsigned long okMs = 0; String err;
   bool active = false, test = false; unsigned long since = 0;
   String id, title, text, time;
+};
+
+struct NinaData {  // NINA warning (Bundesamt für Bevölkerungsschutz) for the configured district
+  bool has = false; unsigned long okMs = 0; String err;
+  bool active = false, test = false; uint8_t n = 0;  // n = number of current warnings
+  String id, key, head, text, sev, provider, time;
 };
 
 // touch gesture state

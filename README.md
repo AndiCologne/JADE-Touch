@@ -1,6 +1,6 @@
 # JADE Touch – JADE mit Farbdisplay, Touch und Sprachausgabe
 
-JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprecher und Mikrofon auf Basis des **Freenove ESP32-S3 Display (FNK0104B)**. Es zeigt im Wechsel Uhrzeit, DSL-Geschwindigkeit und Internetverbindung, Wetter, Regen, Sonne, Abfahrten von Bus und Bahn, die Müllabfuhr, Nachrichten und Börsenkurse. Man blättert per Wischen, lässt sich jede Seite vorlesen, und bei einer Eilmeldung der tagesschau ertönt ein Warnton. Eingestellt wird alles über eine Weboberfläche im Stil der iOS-Einstellungen.
+JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprecher und Mikrofon auf Basis des **Freenove ESP32-S3 Display (FNK0104B)**. Es zeigt im Wechsel Uhrzeit, DSL-Geschwindigkeit und Internetverbindung, Wetter, Regen, Sonne, Abfahrten von Bus und Bahn, die Müllabfuhr, Nachrichten, Aktien und ETFs und einen Witz des Tages. Man blättert per Wischen, lässt sich jede Seite vorlesen, bei einer Eilmeldung der tagesschau ertönt ein Warnton und bei einer amtlichen Warnung für deine Region (NINA) eine Sirene. Eingestellt wird alles über eine Weboberfläche im Stil der iOS-Einstellungen.
 
 > **Die kleine Schwester:** JADE Touch ist aus **[JADE](https://github.com/AndiCologne/JADE)** entstanden, dem Infodisplay für einen ESP8266 mit 0,96-Zoll-OLED. Seiten, Datenquellen und Weboberfläche sind weitgehend gleich, Hardware, Sketch, Bibliotheken und Installation aber verschieden.
 
@@ -20,10 +20,12 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 | **Abfahrten** | Bis zu drei Linien an deinen Haltestellen, jeweils in einer Richtung: nächste und übernächste Abfahrt als Uhrzeit, mit Verspätung, ausgefallene Fahrten werden ausgelassen | [Transitous](https://transitous.org) (offene Fahrplandaten mit Echtzeit) |
 | **Müllabfuhr** | Nächster Termin für Restmüll, Gelbe Tonne und Altpapier; „Morgen“ und „Heute“ werden hervorgehoben | Abfallkalender der [AWB Köln](https://www.awbkoeln.de) (nur Köln) |
 | **Nachricht 1–3** | Die drei Top-Meldungen aus dem Ausland, jede auf einer eigenen Seite; Antippen zeigt den Anreißertext | [tagesschau.de](https://www.tagesschau.de/ausland), RSS |
-| **DAX** | Kurs, Veränderung zum Vortag in Prozent, Tagesverlauf als Mini-Chart | Yahoo Finance |
-| **NASDAQ Composite** | wie DAX | Yahoo Finance |
+| **Aktien** | Drei Aktien auf einer Seite (voreingestellt NVIDIA, Apple, Microsoft an Xetra in Euro): Kurs, Veränderung zum Vortag, Tagesverlauf; in der Weboberfläche änderbar | Yahoo Finance |
+| **ETFs** | Drei ETFs auf einer Seite (voreingestellt MSCI World, FTSE All-World, S&P 500), wie Aktien | Yahoo Finance |
+| **Witz des Tages** | Jeden Tag ein anderer Witz, die Pointe hervorgehoben; über 90 Witze, keiner kommt doppelt, bevor alle dran waren | Im Sketch, ohne Internet |
 | **QR-Code** | Code zum Abscannen, öffnet die Weboberfläche auf dem Handy | – |
 | **Eilmeldung** | Erscheint nur, wenn die tagesschau eine Eilmeldung herausgibt, mit Warnton | [tagesschau.de](https://www.tagesschau.de), API |
+| **Warnung (NINA)** | Erscheint nur, wenn für deinen Kreis eine amtliche Warnung vorliegt (Katastrophenschutz, Polizei, Hochwasser, auf Wunsch Unwetter), mit Feuerwehrsirene | [NINA](https://warnung.bund.de) des Bundesamts für Bevölkerungsschutz |
 
 Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eigene Anzeigedauer, und die Reihenfolge ist frei wählbar.
 
@@ -32,8 +34,11 @@ Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eige
 <img src="docs/bilder/touch-now.png" alt="Wetter aktuell" width="260">
 <img src="docs/bilder/touch-dep.png" alt="Abfahrten" width="260">
 <img src="docs/bilder/touch-waste.png" alt="Müllabfuhr" width="260">
-<img src="docs/bilder/touch-dax.png" alt="DAX" width="260">
 <img src="docs/bilder/touch-eilmeldung.png" alt="Eilmeldung (Probemeldung)" width="260">
+<img src="docs/bilder/touch-aktien.png" alt="Aktien" width="260">
+<img src="docs/bilder/touch-etfs.png" alt="ETFs" width="260">
+<img src="docs/bilder/touch-witz.png" alt="Witz des Tages" width="260">
+<img src="docs/bilder/touch-nina.png" alt="Warnung (NINA, Probewarnung)" width="260">
 </p>
 
 ## Was anders ist als bei JADE
@@ -63,6 +68,7 @@ Beide Geräte können gleichzeitig im selben Netz laufen.
 - **Eilmeldung:** Gibt die tagesschau eine Eilmeldung heraus, unterbricht JADE Touch die Anzeige, weckt das Display auch aus dem Standby und zeigt die Meldung mit rotem Etikett mindestens eine Minute lang. Dazu ertönt ein anschwellender Doppelton (880/660 Hz, in 4 Sekunden von leise auf die eingestellte Lautstärke, mindestens 40), die LED blinkt rot. Nachts bleibt der Ton aus. Ist automatisches Vorlesen an, wird die Meldung danach vorgelesen. Anschließend bleibt die Seite in der Seitenfolge, bis die tagesschau die Eilmeldung zurücknimmt (höchstens drei Stunden). Ohne Eilmeldung ist die Seite unsichtbar.
 - Die **Punkte unten links** zeigen, auf welcher Seite du bist.
 - **Nachts** ist das Display gedimmt oder aus; eine Berührung macht es 30 Sekunden lang hell.
+- **Warnung (NINA):** Liegt für den eingestellten Kreis eine neue Warnung vor, unterbricht JADE Touch die Anzeige wie bei einer Eilmeldung, weckt das Display und heult etwa 10 Sekunden wie eine Feuerwehrsirene (Motorsirene: anlaufen, zweimal ab- und anschwellen, auslaufen; mindestens Lautstärke 50), die LED blinkt rot. Das Etikett zeigt die Schwere: gelb „HINWEIS“, orange „WARNUNG“, rot „WARNUNG“ oder „AKUTE GEFAHR“. Darunter stehen Überschrift, Beschreibung und Handlungsempfehlung, rechts oben Quelle, Uhrzeit und die Zahl weiterer Warnungen. Nachts heult die Sirene nur bei schweren und extremen Gefahren. Mit einer Entwarnung verschwindet die Seite.
 - **Standby:** Nach einer einstellbaren Zahl von Durchläufen durch alle Seiten (1 bis 10) geht das Display aus. Wie lange es an bleibt, ergibt sich also aus den Anzeigezeiten der Seiten. Im Standby atmet die LED auf der Rückseite ruhig blau. Ein **Geräusch** oder eine **Berührung** weckt das Display, es beginnt dann wieder mit der ersten Seite. Die eigene Stimme beim Vorlesen weckt es nicht.
 - Ohne Berührung wechseln die Seiten von selbst.
 
@@ -77,8 +83,10 @@ Erreichbar unter **http://jade-touch.local** (oder über die IP-Adresse auf der 
 - **Live-Ansicht** des Displays mit Seitenpunkten und Vorlesen-Taste
 - **Seiten** ein- und ausschalten, jede mit eigener **Anzeigedauer**, Reihenfolge per Griff ≡ verschieben
 - **Helligkeit** und **Standby** mit Durchläufen, Mikrofon-Empfindlichkeit und Live-Pegel
-- **Vorlesen:** automatisch vorlesen, Lautstärke, optionaler Sprachdienst, Probehören
+- **Vorlesen:** automatisch vorlesen, Lautstärke, Probehören
 - **Eilmeldungen:** Warnton ein oder aus, Probemeldung
+- **Warnungen (NINA):** Region per Ort oder Postleitzahl suchen, Sirene ein oder aus, Unwetterwarnungen des DWD, Probewarnung
+- **Aktien und ETFs:** Name und Kürzel (Yahoo Finance) der jeweils drei Werte
 - **Nachtmodus:** Zeitraum, Nachthelligkeit oder Display ganz aus
 - **Abfahrten, Müllabfuhr, Wetter-Standort** wie bei JADE
 - **Netzwerk:** FRITZ!Box, WLAN, Signal, Laufzeit, Firmware
@@ -159,7 +167,7 @@ python3 ~/.arduino15/packages/esp32/hardware/esp32/3.3.13/tools/espota.py \
 1. Beim ersten Start zeigt das Display **„WLAN einrichten“** mit einem QR-Code. Scanne ihn mit dem iPhone, oder verbinde dich von Hand mit dem WLAN **„JADE-Touch-Setup“**.
 2. Die Einrichtungsseite öffnet sich meist von selbst, sonst im Browser `192.168.4.1` aufrufen. Dort WLAN wählen und Passwort eingeben.
 3. Danach ist die Weboberfläche unter **http://jade-touch.local** erreichbar. Alle Einstellungen funktionieren wie bei [JADE](https://github.com/AndiCologne/JADE#erste-einrichtung): Abfahrten, Müllabfuhr, Wetter-Standort, FRITZ!Box, Nachtmodus, Reihenfolge der Seiten.
-4. Im Abschnitt **Vorlesen** mit „Probehören“ die Stimme testen. Wer den optionalen Sprachdienst betreibt, trägt dort seine Adresse ein, zum Beispiel `http://raspberrypi.local:8765`.
+4. Im Abschnitt **Vorlesen** mit „Probehören“ die Stimme testen. Wer den optionalen Sprachdienst betreibt, trägt seine Adresse wie unten beschrieben ein.
 
 ## Die Stimme
 
@@ -169,9 +177,16 @@ Technisch: Google liefert MP3 (24 kHz, mono) für höchstens etwa 200 Zeichen pr
 
 ## Der JADE-Sprachdienst (optional)
 
-Wer eine natürlicher klingende Stimme möchte, kann einen kleinen Dienst im Heimnetz betreiben (`sprachdienst/jade_tts.py`) und seine Adresse in der Weboberfläche unter **Vorlesen → Sprachdienst** eintragen. Erst dann erscheinen dort auch die Stimmenauswahl und der Schalter **Ausweichstimme**: Ist er an und der Sprachdienst nicht erreichbar, spricht die Google-Stimme, auf dem Display erscheint kurz „Ausweichstimme aktiv“, und JADE Touch fragt den Sprachdienst eine Minute lang nicht mehr. JADE Touch schickt ihm den Text der Seite und bekommt eine fertige WAV-Datei zurück (44,1 kHz, 16 Bit, mono). Die lädt es in den PSRAM und spielt sie ab.
+Wer eine natürlicher klingende Stimme möchte, kann einen kleinen Dienst im Heimnetz betreiben (`sprachdienst/jade_tts.py`) und seine Adresse eintragen. Die Weboberfläche hat dafür kein Feld, eingetragen wird über die Schnittstelle:
 
-Für die Stimmen nutzt der Dienst die Neural-Stimmen von Microsoft Edge über die Bibliothek [edge-tts](https://github.com/rany2/edge-tts). Das ist kostenlos und braucht keinen Schlüssel, aber eine Internetverbindung. Zu Microsoft geht nur der vorgelesene Text. Zur Auswahl stehen in der Weboberfläche:
+```bash
+curl -d 'tts=http://raspberrypi.local:8765' -d 'voice=de-DE-TanjaNeural' -d 'fb=1' http://jade-touch.local/api/config
+curl -d 'tts=' http://jade-touch.local/api/config   # wieder abschalten, zurück zur Google-Stimme
+```
+
+`fb=1` schaltet die **Ausweichstimme** ein: Ist der Sprachdienst nicht erreichbar, spricht die Google-Stimme, auf dem Display erscheint kurz „Ausweichstimme aktiv“, und JADE Touch fragt den Sprachdienst eine Minute lang nicht mehr. JADE Touch schickt ihm den Text der Seite und bekommt eine fertige WAV-Datei zurück (44,1 kHz, 16 Bit, mono). Die lädt es in den PSRAM und spielt sie ab.
+
+Für die Stimmen nutzt der Dienst die Neural-Stimmen von Microsoft Edge über die Bibliothek [edge-tts](https://github.com/rany2/edge-tts). Das ist kostenlos und braucht keinen Schlüssel, aber eine Internetverbindung. Zu Microsoft geht nur der vorgelesene Text. Zur Auswahl stehen (Wert für `voice`):
 
 | Stimme | |
 |---|---|
@@ -207,6 +222,7 @@ JADE-Touch/
 ├── JADE_Touch/          Sketch (der Ordner muss so heißen wie die .ino-Datei)
 │   ├── JADE_Touch.ino   Firmware: Seiten, Touch, Vorlesen, Standby, Eilmeldungen, Datenabruf, Webserver
 │   ├── web.h            Weboberfläche
+│   ├── jokes.h          Witze für den Witz des Tages
 │   ├── types.h          Datenstrukturen
 │   ├── es8311.*         Treiber für den Audio-Codec (Espressif, angepasst)
 │   └── secrets.h        OTA-Passwort, nur lokal (nicht im Repository)
@@ -227,11 +243,12 @@ Wie bei JADE (`/`, `/api/state`, `/api/config`, `/wifi`), dazu:
 | `/screen?p=<Seite>` | GET | Eine bestimmte Seite als PNG, z. B. `?p=rain` |
 | `/api/speak` | POST | Aktuelle Seite vorlesen; mit `text=…` einen eigenen Text; während des Vorlesens: stoppen |
 | `/api/breaking` | POST | Probe-Eilmeldung mit Warnton anzeigen (verschwindet nach drei Minuten) |
+| `/api/nina` | POST | Probewarnung mit Sirene anzeigen (verschwindet nach drei Minuten) |
 | `/screen?p=news1&more=1` | GET | Nachricht in der Detailansicht als PNG |
 | `/api/restart` | POST | JADE Touch neu starten (Einstellungen bleiben erhalten) |
 | `/api/mic` | GET | Lautester Mikrofonpegel seit der letzten Abfrage in dB, Weckschwelle, Standby-Zustand (`{"l":-73,"t":-51,"s":1}`) |
 
-Zusätzliche Felder für `/api/config`: `tts` (Adresse des optionalen Sprachdienstes, leer = Google-Stimme), `voice` (z. B. `de-DE-TanjaNeural`), `vol` (Lautstärke 0–100), `auto` (Seiten automatisch vorlesen, `1`/`0`), `fb` (Google-Stimme, wenn der Sprachdienst nicht erreichbar ist, `1`/`0`), `sby` (Standby, `1`/`0`), `cyc` (Durchläufe bis Standby, 1–10), `sens` (Mikrofon-Empfindlichkeit 0–10), `alarm` (Warnton bei Eilmeldungen, `1`/`0`).
+Zusätzliche Felder für `/api/config`: `tts` (Adresse des optionalen Sprachdienstes, leer = Google-Stimme), `voice` (z. B. `de-DE-TanjaNeural`), `vol` (Lautstärke 0–100), `auto` (Seiten automatisch vorlesen, `1`/`0`), `fb` (Google-Stimme, wenn der Sprachdienst nicht erreichbar ist, `1`/`0`), `sby` (Standby, `1`/`0`), `cyc` (Durchläufe bis Standby, 1–10), `sens` (Mikrofon-Empfindlichkeit 0–10), `alarm` (Warnton bei Eilmeldungen, `1`/`0`), `qs` (Aktien und ETFs als JSON, `[{"n":"SAP","s":"SAP.DE"}, …]`, erst drei Aktien, dann drei ETFs), `ninaArs` (Regionalschlüssel des Kreises, 5 oder 12 Ziffern, z. B. `05315` für Köln) mit `ninaName`, `ninaAlarm` (Sirene, `1`/`0`), `ninaDwd` (Unwetterwarnungen, `1`/`0`).
 
 ```bash
 curl -d 'text=Der Kaffee ist fertig.' http://jade-touch.local/api/speak
@@ -245,7 +262,9 @@ curl -d 'text=Der Kaffee ist fertig.' http://jade-touch.local/api/speak
 - **Touch:** Der FT6336U wird direkt per I²C abgefragt (Register `0x02` bis `0x06`). Für das Querformat gilt `x = 319 − y_roh`, `y = x_roh`.
 - **Ton:** I²S mit 44,1 kHz, MCLK = 256 × fs für den ES8311. Die Lautstärke wird in Software eingestellt. Der Verstärker ist nur während einer Ansage eingeschaltet, damit es dazwischen nicht rauscht.
 - **Eilmeldungen:** Alle 2 Minuten fragt JADE Touch die kleine Statusabfrage `api2u/newStoriesCount` der tagesschau ab (etwa 260 Byte), die auch die tagesschau-App nutzt. Ihre Liste `breakingNews` ist leer, solange es keine Eilmeldung gibt. Ist sie gefüllt, liest JADE Touch einmal den Nachrichten-Feed `api2u/homepage` (gefiltert beim Einlesen, nur Titel, erster Satz, Zeit) und nimmt die Meldung mit `breakingNews: true`. Welche Meldung schon angekündigt wurde, merkt sich das Board im Flash, damit ein Neustart nicht erneut Alarm gibt. Die Nutzungsbedingungen der tagesschau-API erlauben höchstens 60 Abrufe pro Stunde und nur die private Nutzung.
-- **Warnton:** wird auf dem Board berechnet (Sinus mit zwei Obertönen, weiche Tonübergänge), kein Sprachdienst nötig.
+- **NINA-Warnungen:** Alle 2 Minuten liest JADE Touch `warnung.bund.de/api31/dashboard/<Regionalschlüssel>.json`, die Warnliste des Kreises, die auch die NINA-App nutzt (klein, aus einem CDN). Entwarnungen (`msgType: Cancel`) und Wetterwarnungen des DWD unterhalb von „Unwetter“ werden ausgelassen; angezeigt wird die schwerste, bei gleicher Schwere die neueste Warnung. Beschreibung und Handlungsempfehlung kommen aus `api31/warnings/<id>.json`, nur wenn die Warnung neu ist oder sich geändert hat. Den Regionalschlüssel ermittelt die Weboberfläche im Browser über die [OpenPLZ API](https://www.openplzapi.org) aus Ort oder Postleitzahl. Welche Warnung schon angekündigt wurde, merkt sich das Board im Flash.
+- **Witz des Tages:** Die Tagesnummer läuft mit einer zur Anzahl teilerfremden Schrittweite durch die Liste in `jokes.h`. So kommt jeden Tag ein anderer Witz, und keiner wiederholt sich, bevor alle dran waren.
+- **Warnton:** wird auf dem Board berechnet (Sinus mit zwei Obertönen, weiche Tonübergänge), kein Sprachdienst nötig. Die Sirene ebenso: zwei Töne im Abstand einer großen Terz (wie die zwei Lochreihen im Rotor einer Motorsirene) mit Obertönen, deren Tonhöhe der Drehzahl folgt.
 - **Mikrofon:** Derselbe I²S-Bus liest parallel den ADC des ES8311 (eigener Empfangskanal, eigene Aufgabe). Pro Block von 1024 Samples wird der Effektivwert ohne Gleichanteil berechnet und in dB umgerechnet. Während einer Ansage und 1,5 Sekunden danach wird der Pegel ignoriert.
 
 ## Lizenz

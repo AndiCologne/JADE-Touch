@@ -2,8 +2,8 @@
 // (2.8" 320x240 ILI9341, FT6336U capacitive touch, ES8311 audio codec with speaker).
 // Same pages as JADE on the ESP8266: DSL line speed (FRITZ!Box UPnP), internet latency and last outage, current
 // weather, 3-day forecast, rain countdown (Open-Meteo), sun, public transport departures (Transitous / MOTIS),
-// waste collection dates (AWB Köln), world news (tagesschau), QR code to the settings page, DAX and NASDAQ
-// Composite (Yahoo Finance), clock. New: swipe between pages, "Vorlesen" button reads the page aloud
+// waste collection dates (AWB Köln), world news (tagesschau), QR code to the settings page, three shares and
+// three ETFs (Yahoo Finance), joke of the day, NINA warnings, clock. New: swipe between pages, "Vorlesen" button reads the page aloud
 // (Google Translate voice, optionally a neural voice from the JADE speech service on the local network, see README).
 // Web settings at http://jade-touch.local (iOS Settings style). WLAN setup via hotspot "JADE-Touch-Setup".
 // Firmware updates over WLAN with ArduinoOTA (password in secrets.h).
@@ -25,6 +25,7 @@
 #include "es8311.h"
 #include "types.h"
 #include "web.h"
+#include "jokes.h"
 #if __has_include("secrets.h")
 #include "secrets.h"  // not in git: #define OTA_PASSWORD "..."
 #endif
@@ -86,7 +87,7 @@ struct Lock { Lock() { xSemaphoreTakeRecursive(mtx, portMAX_DELAY); } ~Lock() { 
 const int W = 320, H = 240, FOOT = 204;
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.1";
+const char *FW_VERSION = "1.2";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -96,18 +97,27 @@ const char *NEWS_URL = "https://www.tagesschau.de/ausland/index~rss2.xml";  // w
 const char *BREAK_URL = "https://www.tagesschau.de/api2u/newStoriesCount?state=";
 const char *HOME_URL = "https://www.tagesschau.de/api2u/homepage";  // only read when there is breaking news
 const unsigned long BREAK_EVERY = 2UL * 60000, BREAK_HOLD = 60000, BREAK_MAX = 3UL * 3600000;
+// NINA warnings of the Federal Office of Civil Protection (BBK) for one district (Kreis): MoWaS, KATWARN, BIWAPP, police,
+// flood centres and optionally severe weather from the DWD. The dashboard file is small and served from a CDN.
+const char *NINA_URL = "https://warnung.bund.de/api31/";
+const unsigned long NINA_EVERY = 2UL * 60000;
 const int NEWS_N = 3;
 const int MAX_STOPS = 3;
 
 // New pages go at the end of the enum so saved keys stay valid; the display order is cfg.order.
-enum { P_DSL, P_NET, P_NOW, P_DAYS, P_RAIN, P_DEP, P_WASTE, P_NEWS1, P_NEWS2, P_NEWS3, P_DAX, P_NDQ, P_QR, P_CLOCK, P_SUN, P_BREAK, P_COUNT };
-const char *const PAGE_KEY[P_COUNT] = {"dsl", "net", "now", "days", "rain", "dep", "waste", "news1", "news2", "news3", "dax", "ndq", "qr",
-                                       "clock", "sun", "break"};
+enum { P_DSL, P_NET, P_NOW, P_DAYS, P_RAIN, P_DEP, P_WASTE, P_NEWS1, P_NEWS2, P_NEWS3, P_QR, P_CLOCK, P_SUN, P_BREAK,
+       P_STOCKS, P_ETFS, P_JOKE, P_NINA, P_COUNT };
+const char *const PAGE_KEY[P_COUNT] = {"dsl", "net", "now", "days", "rain", "dep", "waste", "news1", "news2", "news3", "qr",
+                                       "clock", "sun", "break", "stocks", "etfs", "joke", "nina"};
 const char *const PAGE_NAME[P_COUNT] = {"DSL-Leitung", "Internet", "Wetter aktuell", "3-Tage-Vorhersage", "Regen", "Abfahrten",
-                                        "Müllabfuhr", "Nachricht 1", "Nachricht 2", "Nachricht 3", "DAX", "NASDAQ Composite", "QR-Code für Einstellungen",
-                                        "Uhrzeit und Datum", "Sonne", "Eilmeldung"};
-const uint8_t DEFAULT_ORDER[P_COUNT] = {P_BREAK, P_CLOCK, P_DSL, P_NET, P_NOW, P_DAYS, P_RAIN, P_SUN, P_DEP, P_WASTE,
-                                        P_NEWS1, P_NEWS2, P_NEWS3, P_DAX, P_NDQ, P_QR};
+                                        "Müllabfuhr", "Nachricht 1", "Nachricht 2", "Nachricht 3", "QR-Code für Einstellungen",
+                                        "Uhrzeit und Datum", "Sonne", "Eilmeldung", "Aktien", "ETFs", "Witz des Tages", "Warnung (NINA)"};
+const uint8_t DEFAULT_ORDER[P_COUNT] = {P_NINA, P_BREAK, P_CLOCK, P_DSL, P_NET, P_NOW, P_DAYS, P_RAIN, P_SUN, P_DEP, P_WASTE,
+                                        P_NEWS1, P_NEWS2, P_NEWS3, P_STOCKS, P_ETFS, P_JOKE, P_QR};
+// the shares and ETFs on the pages "Aktien" and "ETFs" (Yahoo Finance symbols, Xetra listings in euros), changeable in the web interface
+const int LIST_N = 6;
+const char *const LIST_SYM[LIST_N] = {"NVD.DE", "APC.DE", "MSF.DE", "EUNL.DE", "VWCE.DE", "SXR8.DE"};
+const char *const LIST_NAME[LIST_N] = {"NVIDIA", "Apple", "Microsoft", "MSCI World", "All-World", "S&P 500"};
 const int WASTE_N = 3;
 const char *const WASTE_TYPE[WASTE_N] = {"grey", "wertstoff", "blue"};  // AWB Köln bin types
 const char *const WASTE_NAME[WASTE_N] = {"Restmüll", "Gelbe Tonne", "Altpapier"};
@@ -155,6 +165,11 @@ struct Config {
   uint8_t sens = 7;                  // microphone wake-up sensitivity 0 (off, touch only) .. 10
   uint8_t cycles = 1;                // runs through all pages before standby, 1..10
   bool alarm = true;                 // rising warning tone for breaking news (never at night)
+  String sym[LIST_N], symName[LIST_N];  // shares (0..2) and ETFs (3..5)
+  String ninaArs = "053150000000";   // official regional key of the district (Köln)
+  String ninaName = "Köln";
+  bool ninaAlarm = true;             // siren for new warnings (at night only for severe dangers)
+  bool ninaDwd = false;              // include severe weather warnings of the DWD
 } cfg;
 
 void stopsFromJson(JsonArrayConst a) {
@@ -211,6 +226,7 @@ void setOrder(const String &keys) {
 
 void loadConfig() {
   for (int i = 0; i < P_COUNT; i++) { cfg.secs[i] = 7; cfg.pages[i] = true; cfg.order[i] = DEFAULT_ORDER[i]; }
+  for (int i = 0; i < LIST_N; i++) { cfg.sym[i] = LIST_SYM[i]; cfg.symName[i] = LIST_NAME[i]; }
   prefs.begin("jade", true);
   String s = prefs.getString("cfg", "");
   prefs.end();
@@ -245,6 +261,14 @@ void loadConfig() {
   cfg.sens = min(10, (int)(d["sens"] | (int)cfg.sens));
   cfg.cycles = constrain((int)(d["cycles"] | (int)cfg.cycles), 1, 10);
   cfg.alarm = d["alarm"] | cfg.alarm;
+  for (int i = 0; i < LIST_N && i < (int)d["qs"].size(); i++) {
+    String sy = d["qs"][i]["s"] | "";
+    if (sy.length()) { cfg.sym[i] = sy; cfg.symName[i] = d["qs"][i]["n"] | sy.c_str(); }
+  }
+  cfg.ninaArs = d["ninaArs"] | cfg.ninaArs.c_str();
+  cfg.ninaName = d["ninaName"] | cfg.ninaName.c_str();
+  cfg.ninaAlarm = d["ninaAlarm"] | cfg.ninaAlarm;
+  cfg.ninaDwd = d["ninaDwd"] | cfg.ninaDwd;
 }
 
 void saveConfig() {
@@ -261,6 +285,8 @@ void saveConfig() {
   d["wStreet"] = cfg.wStreet; d["wNo"] = cfg.wNo; d["wAdd"] = cfg.wAdd; d["wLabel"] = cfg.wLabel;
   d["tts"] = cfg.tts; d["voice"] = cfg.voice; d["vol"] = cfg.vol; d["autoRead"] = cfg.autoRead; d["fallback"] = cfg.fallback;
   d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm;
+  for (int i = 0; i < LIST_N; i++) { d["qs"][i]["s"] = cfg.sym[i]; d["qs"][i]["n"] = cfg.symName[i]; }
+  d["ninaArs"] = cfg.ninaArs; d["ninaName"] = cfg.ninaName; d["ninaAlarm"] = cfg.ninaAlarm; d["ninaDwd"] = cfg.ninaDwd;
   String s;
   serializeJson(d, s);
   prefs.begin("jade", false);
@@ -271,16 +297,19 @@ void saveConfig() {
 // ---------------- data (written by the fetch task, read by the UI; guarded by mtx) ----------------
 DslData dsl;
 WxData wx;
-Quote quotes[2] = {{"DAX", "%5EGDAXI", "Der DAX", false, 0, "", 0, 0, 0, {}},
-                   {"NASDAQ Comp.", "%5EIXIC", "Der NASDAQ Composite", false, 0, "", 0, 0, 0, {}}};
+Quote quotes[LIST_N];  // the shares and ETFs of the lists, same index as cfg.sym
 Departures deps[MAX_STOPS];
 WasteData waste;
 NetData net;
 NewsData news;
 BreakData brk;
+NinaData nina;
+volatile bool ninaAlert = false;
+unsigned long ninaTestAt = 0;  // a new NINA warning has arrived: show it, sound the siren
 volatile bool brkAlert = false;  // a new breaking news item has arrived: show it, sound the tone
 int detailPage = -1;             // news page whose detail view (teaser text) is open
-volatile unsigned long nextBreak = 5000, nextNet = 0, nextNews = 0, nextDsl = 0, nextWx = 0, nextWaste = 0, nextQuote[2] = {0, 0}, nextDep[MAX_STOPS] = {0, 0, 0};
+volatile unsigned long nextBreak = 5000, nextNet = 0, nextNews = 0, nextDsl = 0, nextWx = 0, nextWaste = 0, nextQuote[LIST_N] = {}, nextDep[MAX_STOPS] = {0, 0, 0},
+                       nextNina = 3000;
 
 bool clockValid() { return time(nullptr) > 1700000000; }
 String hhmm(time_t t) { char b[6]; strftime(b, sizeof b, "%H:%M", localtime(&t)); return b; }
@@ -513,6 +542,113 @@ bool fetchBreaking() {
   return true;
 }
 
+// ---- NINA warnings ----
+String stripHtml(const String &t) {  // <br/> and other tags become spaces
+  String o;
+  bool tag = false;
+  for (char ch : t) {
+    if (ch == '<') { tag = true; o += ' '; }
+    else if (ch == '>') tag = false;
+    else if (!tag) o += (ch == '\n' || ch == '\r' || ch == '\t') ? ' ' : ch;
+  }
+  while (o.indexOf("  ") >= 0) o.replace("  ", " ");
+  o.replace(" .", ".");
+  typographyToLatin1(o);
+  return o;
+}
+
+int sevRank(const String &s) { return s == "Extreme" ? 4 : s == "Severe" ? 3 : s == "Moderate" ? 2 : s == "Minor" ? 1 : 0; }
+
+String ninaProvider(const String &p) {
+  if (p == "MOWAS") return "MoWaS";
+  if (p == "POLICE") return "Polizei";
+  if (p == "LHP") return "Hochwasser";
+  return p;  // KATWARN, BIWAPP, DWD
+}
+
+bool ninaGet(const String &url, JsonDocument &d, JsonDocument &filter, int &code) {
+  WiFiClientSecure c;
+  c.setInsecure();  // public, read-only data
+  HTTPClient h;
+  h.useHTTP10(true);
+  h.setTimeout(10000);
+  h.setUserAgent("JADE/2 (+https://github.com/AndiCologne/JADE)");
+  code = -1;
+  if (!h.begin(c, url)) return false;
+  code = h.GET();
+  if (code != 200) { h.end(); return false; }
+  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(filter));
+  h.end();
+  return !e;
+}
+
+bool fetchNina() {
+  String ars;
+  bool dwd;
+  { Lock l; ars = cfg.ninaArs; dwd = cfg.ninaDwd; }
+  if (ars.length() != 12) return fail(nina, "Keine Region");
+  JsonDocument f, d;
+  f[0]["id"] = true; f[0]["sent"] = true; f[0]["payload"]["version"] = true;
+  for (const char *k : {"headline", "provider", "severity", "msgType"}) f[0]["payload"]["data"][k] = true;
+  int code;
+  if (!ninaGet(String(NINA_URL) + "dashboard/" + ars + ".json", d, f, code))
+    return fail(nina, code == 200 ? String("Antwort unlesbar") : "HTTP " + String(code));
+  // the most severe current warning (newest first among equals); all-clear messages and minor weather warnings are left out
+  JsonObjectConst best;
+  int bestRank = -1, n = 0;
+  String bestSent;
+  for (JsonObjectConst w : d.as<JsonArrayConst>()) {
+    JsonObjectConst dt = w["payload"]["data"];
+    String prov = dt["provider"] | "", sev = dt["severity"] | "", type = dt["msgType"] | "";
+    if (type == "Cancel") continue;
+    if (prov == "DWD" && (!dwd || sevRank(sev) < 3)) continue;
+    n++;
+    int r = sevRank(sev);
+    String sent = w["sent"] | "";
+    if (r > bestRank || (r == bestRank && sent > bestSent)) { best = w; bestRank = r; bestSent = sent; }
+  }
+  if (!n) {
+    Lock l;
+    if (!nina.test) { nina.active = false; nina.n = 0; nina.key = ""; }
+    nina.has = true; nina.okMs = millis(); nina.err = "";
+    return true;
+  }
+  String id = best["id"] | "", key = id + "/" + String(best["payload"]["version"] | 0);
+  JsonObjectConst bd = best["payload"]["data"];
+  String head = bd["headline"] | "Warnung", sev = bd["severity"] | "", prov = bd["provider"] | "";
+  String tm;
+  if (bestSent.length() >= 16) {  // "2026-11-27T14:11:49+01:00", local time: clock time today, the date otherwise
+    long day = daysFromCivil(bestSent.substring(0, 4).toInt(), bestSent.substring(5, 7).toInt(), bestSent.substring(8, 10).toInt());
+    tm = clockValid() && day == today() ? bestSent.substring(11, 16)
+                                        : String(bestSent.substring(8, 10).toInt()) + "." + bestSent.substring(5, 7).toInt() + ".";
+  }
+  String text, oldKey;
+  { Lock l; oldKey = nina.key; text = nina.text; }
+  if (key != oldKey) {  // details (description, what to do) only when the warning is new or was updated
+    JsonDocument f2, d2;
+    f2["info"][0]["description"] = true; f2["info"][0]["instruction"] = true;
+    text = "";
+    if (ninaGet(String(NINA_URL) + "warnings/" + urlEncode(id) + ".json", d2, f2, code)) {
+      String desc = stripHtml(d2["info"][0]["description"] | ""), ins = stripHtml(d2["info"][0]["instruction"] | "");
+      text = desc;
+      if (ins.length()) text += (text.length() ? " " : "") + ins;
+      if (text.length() > 1200) text = text.substring(0, 1200);
+    }
+  }
+  typographyToLatin1(head);
+  Preferences pr;  // remember which warning was announced, so a restart does not sound the siren again
+  pr.begin("jade", false);
+  bool isNew = pr.getString("nina", "") != id;
+  if (isNew) pr.putString("nina", id);
+  pr.end();
+  Lock l;
+  nina.id = id; nina.key = key; nina.head = head; nina.text = text; nina.sev = sev; nina.provider = ninaProvider(prov); nina.time = tm;
+  nina.n = n; nina.active = true; nina.test = false;
+  nina.has = true; nina.okMs = millis(); nina.err = "";
+  if (isNew) ninaAlert = true;
+  return true;
+}
+
 bool fetchDsl() {
   String err, r = soap("WANCommonIFC1", "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1", "GetCommonLinkProperties", err);
   if (!r.length()) return fail(dsl, err);
@@ -572,19 +708,22 @@ bool fetchWeather() {
 
 bool fetchQuote(int i) {
   Quote &q = quotes[i];
+  { Lock l; q.symbol = cfg.sym[i]; q.title = cfg.symName[i]; }
+  if (!q.symbol.length()) return fail(q, "Kein Kürzel");
   WiFiClientSecure c;
   c.setInsecure();
   HTTPClient h;
   h.useHTTP10(true);
   h.setTimeout(10000);
   h.setUserAgent("Mozilla/5.0 (JADE)");
-  String url = String("https://query1.finance.yahoo.com/v8/finance/chart/") + q.symbol + "?range=1d&interval=15m";
+  String url = "https://query1.finance.yahoo.com/v8/finance/chart/" + urlEncode(q.symbol) + "?range=1d&interval=15m";
   if (!h.begin(c, url)) return fail(q, "Adresse ungültig");
   int code = h.GET();
-  if (code != 200) { h.end(); return fail(q, "HTTP " + String(code)); }
+  if (code != 200) { h.end(); return fail(q, code == 404 ? String("Kürzel unbekannt") : "HTTP " + String(code)); }
   JsonDocument f;
   f["chart"]["result"][0]["meta"]["regularMarketPrice"] = true;
   f["chart"]["result"][0]["meta"]["chartPreviousClose"] = true;
+  f["chart"]["result"][0]["meta"]["currency"] = true;
   f["chart"]["result"][0]["indicators"]["quote"][0]["close"] = true;
   JsonDocument d;
   DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(f));
@@ -592,13 +731,14 @@ bool fetchQuote(int i) {
   JsonVariant r = d["chart"]["result"][0];
   double p = r["meta"]["regularMarketPrice"] | 0.0, prev = r["meta"]["chartPreviousClose"] | 0.0;
   if (e || p <= 0 || prev <= 0) return fail(q, "Antwort unlesbar");
+  String cur = r["meta"]["currency"] | "";
   float tmp[100]; int n = 0;
   for (JsonVariant v : r["indicators"]["quote"][0]["close"].as<JsonArray>()) { if (!v.isNull() && n < 100) tmp[n++] = v.as<float>(); }
   int start = n > 40 ? n - 40 : 0;
   Lock l;
   q.n = 0;
   for (int k = start; k < n; k++) q.pts[q.n++] = tmp[k];
-  q.price = p; q.prev = prev; q.has = true; q.okMs = millis(); q.err = "";
+  q.price = p; q.prev = prev; q.cur = cur; q.has = true; q.okMs = millis(); q.err = "";
   return true;
 }
 
@@ -621,6 +761,19 @@ long today() {
   struct tm l;
   localtime_r(&t, &l);
   return daysFromCivil(l.tm_year + 1900, l.tm_mon + 1, l.tm_mday);
+}
+
+// Witz des Tages: the day number walks through the list with a step coprime to its length, so no joke repeats within JOKE_N days
+void jokeToday(String &a, String &b) {
+  long d = clockValid() ? today() : 0;
+  auto gcd = [](int x, int y) { while (y) { int t = x % y; x = y; y = t; } return x; };
+  int step = 37;
+  while (gcd(step, JOKE_N) != 1) step++;
+  int i = (int)((d % JOKE_N) * step % JOKE_N);
+  String j = JOKES[i];
+  int k = j.indexOf('|');
+  a = j.substring(0, k);
+  b = j.substring(k + 1);
 }
 
 // Collection calendar of the Abfallwirtschaftsbetriebe Köln; this and the next two months.
@@ -953,12 +1106,30 @@ String speechText(int p) {
     case P_BREAK:
       if (!brk.active) return "Zurzeit gibt es keine Eilmeldung.";
       return "Eilmeldung" + (brk.time.length() ? " von " + brk.time + " Uhr" : String("")) + ". " + brk.title + ". " + brk.text;
-    case P_DAX: case P_NDQ: {
-      const Quote &q = quotes[p - P_DAX];
-      if (!q.has) return String(q.spoken) + " wird noch geladen.";
-      double c = pct(q);
-      return String(q.spoken) + " steht bei " + fmtNum(q.price, 0, true) + " Punkten, " + (c >= 0 ? "plus " : "minus ") + fmtNum(fabs(c), 2, false) +
-             " Prozent gegenüber dem Vortag.";
+    case P_NINA: {
+      if (!nina.active) return "Zurzeit gibt es keine Warnung für " + cfg.ninaName + ".";
+      String s = String(sevRank(nina.sev) >= 3 ? "Achtung, Warnung" : "Warnung") + " für " + cfg.ninaName +
+                 (nina.time.indexOf(':') > 0 ? " von " + nina.time + " Uhr" : String("")) + ". " + nina.head + ". " + nina.text;
+      if (nina.n > 1) s += " Es gibt " + String(nina.n - 1) + (nina.n == 2 ? " weitere Warnung." : " weitere Warnungen.");
+      return s;
+    }
+    case P_STOCKS: case P_ETFS: {
+      int first = p == P_STOCKS ? 0 : 3;
+      String s = p == P_STOCKS ? "Die Aktien. " : "Die ETFs. ";
+      for (int k = first; k < first + 3; k++) {
+        const Quote &q = quotes[k];
+        String name = cfg.symName[k];
+        if (!q.has) { s += name + ": noch kein Kurs. "; continue; }
+        double c = pct(q);
+        String cur = q.cur == "EUR" ? " Euro" : q.cur == "USD" ? " Dollar" : " " + q.cur;
+        s += name + ": " + fmtNum(q.price, 2, true) + cur + ", " + (c >= 0 ? "plus " : "minus ") + fmtNum(fabs(c), 1, false) + " Prozent. ";
+      }
+      return s + "Jeweils gegenüber dem Vortag.";
+    }
+    case P_JOKE: {
+      String a, b;
+      jokeToday(a, b);
+      return "Der Witz des Tages. " + a + " ... " + b;
     }
     case P_QR:
       return "Die Einstellungen öffnest du im Browser unter " + String(HOSTNAME) + " Punkt local, oder mit der Adresse " + WiFi.localIP().toString() +
@@ -977,7 +1148,7 @@ unsigned long toastUntil = 0;
 bool redrawNow = false;
 void toast(const String &t) { toastText = t; toastUntil = millis() + 3000; redrawNow = true; }
 
-volatile bool ttsAlert = false;  // play the warning tone before the text
+volatile int ttsAlert = 0;  // play a warning before the text: 1 rising tone (breaking news), 2 siren (NINA)
 
 // Rising two-tone warning (880 / 660 Hz, 0.3 s each), swelling from quiet to the set volume within 4 seconds; red LED flashes along.
 void playAlert() {
@@ -1002,6 +1173,41 @@ void playAlert() {
       out[j] = i + j < total ? (int16_t)(v * peak * env * edge) : 0;
     }
     rgbLedWrite(LED_PIN, (int)(env * (high ? 140 : 40)), 0, 0);
+    i2s.write((uint8_t *)out, sizeof out);
+  }
+  rgbLedWrite(LED_PIN, 0, 0, 0);
+  memset(out, 0, sizeof out);
+  for (int z = 0; z < 8; z++) i2s.write((uint8_t *)out, sizeof out);
+  digitalWrite(AMP_EN, HIGH);
+}
+
+// Siren like the motor siren on a fire station roof: a howling two-tone chord that winds up, swells down and up twice
+// and winds down again (10 s); the red LED flashes along.
+void playSiren() {
+  const int SR = EXAMPLE_SAMPLE_RATE, BLK = 512;
+  const float TOTAL = 10.0f, UP = 2.5f, DOWN = 8.0f;
+  int vol = max(50, (int)cfg.vol);  // a warning must be audible even with quiet speech
+  float peak = 24000.0f * vol * vol / 10000.0f;
+  int16_t out[BLK];
+  double p1 = 0, p2 = 0;
+  float a = 0;
+  digitalWrite(AMP_EN, LOW);
+  size_t total = (size_t)(TOTAL * SR);
+  for (size_t i = 0; i < total && !ttsStop; i += BLK) {
+    for (int j = 0; j < BLK; j++) {
+      float t = (float)(i + j) / SR, f;
+      if (t < UP) f = 170 + 280 * (1 - expf(-1.6f * t)) / (1 - expf(-1.6f * UP));       // rotor winds up
+      else if (t < DOWN) f = 450 - 100 * (0.5f - 0.5f * cosf((t - UP) / ((DOWN - UP) / 2) * 2 * PI));  // howls down and up twice
+      else f = 450 - 290 * (t - DOWN) / (TOTAL - DOWN);                                 // winds down
+      a = min(1.0f, t / 0.5f) * (t > DOWN ? 1 - (t - DOWN) / (TOTAL - DOWN) : 1.0f) * (0.45f + 0.55f * (f - 160) / 290);
+      p1 += 2 * PI * f / SR; p2 += 2 * PI * f * 1.26 / SR;  // the two hole rows of the rotor: about a major third apart
+      if (p1 > 2 * PI) p1 -= 2 * PI;
+      if (p2 > 2 * PI) p2 -= 2 * PI;
+      float v = (sinf(p1) + 0.35f * sinf(2 * p1) + 0.15f * sinf(3 * p1)) * 0.55f + (sinf(p2) + 0.3f * sinf(2 * p2)) * 0.45f;
+      out[j] = i + j < total ? (int16_t)(v / 1.4f * peak * a) : 0;
+    }
+    bool on = (i / (SR / 4)) % 2 == 0;  // flashes four times a second
+    rgbLedWrite(LED_PIN, on ? (int)(40 + a * 180) : 0, 0, 0);
     i2s.write((uint8_t *)out, sizeof out);
   }
   rgbLedWrite(LED_PIN, 0, 0, 0);
@@ -1205,8 +1411,8 @@ void ttsRun(void *) {
   if (ttsAlert) {
     ttsState = 2;
     redrawNow = true;
-    playAlert();
-    ttsAlert = false;
+    if (ttsAlert == 2) playSiren(); else playAlert();
+    ttsAlert = 0;
     if (ttsText.length() && !ttsStop) { ttsState = 1; redrawNow = true; delay(400); }
   }
   bool wasDown = piDown;
@@ -1284,14 +1490,14 @@ void speak(const String &text) {
   xTaskCreatePinnedToCore(ttsRun, "tts", 8192, nullptr, 3, nullptr, 1);
 }
 
-void alertAndSpeak(const String &text) {  // warning tone, then the text if there is one and a voice
+void alertAndSpeak(const String &text, int kind) {  // warning tone (1) or siren (2), then the text if there is one and a voice
   if (ttsState) return;
   bool say = text.length() && canSpeak() && WiFi.status() == WL_CONNECTED;
   ttsText = say ? text : String(""); ttsUrl = cfg.tts; ttsVoice = cfg.voice;
   while (ttsUrl.endsWith("/")) ttsUrl.remove(ttsUrl.length() - 1);
   if (ttsUrl.length() && !ttsUrl.startsWith("http")) ttsUrl = "http://" + ttsUrl;
   ttsStop = false;
-  ttsAlert = true;
+  ttsAlert = kind;
   ttsState = 2;
   redrawNow = true;
   xTaskCreatePinnedToCore(ttsRun, "tts", 8192, nullptr, 3, nullptr, 1);
@@ -1697,7 +1903,7 @@ void pageNews(int k) {
 
 // headline (bold) and text (regular) in the largest font pair that fits between top and bottom
 void fitBlock(const String &head, const String &body, const lgfx::IFont *const *hf, const lgfx::IFont *const *bf, int nf, int top, int bottom,
-              uint32_t headCol) {
+              uint32_t headCol, uint32_t bodyCol) {
   String hl[6], bl[12];
   for (int f = 0; f < nf; f++) {
     // u8g2 fonts report the full glyph box (accents, descenders): 80 % of it is a comfortable line pitch
@@ -1713,7 +1919,7 @@ void fitBlock(const String &head, const String &body, const lgfx::IFont *const *
     int y = top + max(0, (bottom - top - total) / 3);  // a little above the middle
     for (int i = 0; i < nh; i++) txt(hl[i], 14, y + hlh * 3 / 4 + i * hlh, hf[f], headCol);
     y += used + gap;
-    for (int i = 0; i < nb; i++) txt(bl[i], 14, y + blh * 3 / 4 + i * blh, bf[f], C_SEC);
+    for (int i = 0; i < nb; i++) txt(bl[i], 14, y + blh * 3 / 4 + i * blh, bf[f], bodyCol);
     return;
   }
 }
@@ -1724,7 +1930,7 @@ void pageNewsDetail(int k) {  // after a tap on a headline: headline and teaser 
   static const lgfx::IFont *const HF[] = {&fB20, &fB17, &fB14, &fB14, &fB11};
   static const lgfx::IFont *const BF[] = {&fR17, &fR17, &fR17, &fR14, &fR11};
   String body = news.text[k].length() ? news.text[k] : String("Zu dieser Meldung gibt es keinen weiteren Text.");
-  fitBlock(news.title[k], body, HF, BF, 5, 40, 198, C_LBL);
+  fitBlock(news.title[k], body, HF, BF, 5, 40, 198, C_LBL, C_SEC);
 }
 
 void pageBreaking() {
@@ -1735,7 +1941,64 @@ void pageBreaking() {
   if (!brk.active) { txtC("Keine Eilmeldung", 160, 120, &fB20, C_SEC); return; }
   static const lgfx::IFont *const HF[] = {&fB25, &fB20, &fB17, &fB14, &fB11};
   static const lgfx::IFont *const BF[] = {&fR17, &fR17, &fR14, &fR14, &fR11};
-  fitBlock(brk.title, brk.text, HF, BF, 5, 46, 198, C_LBL);
+  fitBlock(brk.title, brk.text, HF, BF, 5, 46, 198, C_LBL, C_SEC);
+}
+
+void pageNina() {
+  int r = sevRank(nina.sev);
+  uint32_t col = r >= 3 ? C_RED : r == 2 ? C_ORANGE : C_YELLOW;
+  String badge = r == 4 ? "AKUTE GEFAHR" : r >= 2 ? "WARNUNG" : "HINWEIS";
+  int w = tw(badge, &fB14) + 20;
+  G->fillSmoothRoundRect(14, 10, w, 26, 7, col);
+  txt(badge, 24, 29, &fB14, r >= 3 ? C_LBL : C_BG);
+  if (!nina.active) { txtC("Keine Warnung", 160, 120, &fB20, C_SEC); return; }
+  String right = nina.time;
+  if (nina.n > 1) right = "+" + String(nina.n - 1) + "   " + right;
+  String src = nina.provider;
+  if (tw(src + "  " + right, &fR14) + w + 24 > 292) src = "";
+  txtR((src.length() ? src + "  " : String("")) + right, 306, 29, &fR14, C_SEC);
+  static const lgfx::IFont *const HF[] = {&fB20, &fB17, &fB14, &fB14, &fB11};
+  static const lgfx::IFont *const BF[] = {&fR17, &fR14, &fR14, &fR11, &fR11};
+  fitBlock(nina.head, nina.text, HF, BF, 5, 44, 200, C_LBL, C_SEC);
+}
+
+// three shares or ETFs: name and symbol, intraday chart, price and change since yesterday
+void pageList(int p) {
+  header(p == P_STOCKS ? "Aktien" : "ETFs");
+  int first = p == P_STOCKS ? 0 : 3;
+  bool any = false;
+  for (int k = first; k < first + 3; k++) any |= quotes[k].has;
+  if (!any) return noData(quotes[first].err);
+  for (int k = first; k < first + 3; k++) {
+    const Quote &q = quotes[k];
+    int top = 42 + (k - first) * 54;
+    if (k > first) G->drawFastHLine(14, top - 2, 292, C_CELL2);
+    String nm = cfg.symName[k];
+    const int ROOM = 118;
+    const lgfx::IFont *nf = tw(nm, &fB17) <= ROOM ? &fB17 : &fB14;
+    while (nm.length() > 1 && tw(nm, nf) > ROOM) { nm.remove(nm.length() - 1); nm.trim(); }
+    txt(nm, 14, top + 22, nf, C_LBL);
+    txt(cfg.sym[k] + (q.cur.length() ? "  " + q.cur : String("")), 14, top + 42, &fR11, C_SEC);
+    if (!q.has) { txtR(q.err.length() ? q.err : String("lädt ..."), 306, top + 30, &fR14, C_SEC); continue; }
+    double c = pct(q);
+    uint32_t col = c >= 0 ? C_GREEN : C_RED;
+    sparkline(q, 140, top + 6, 70, 38, col);
+    txtR(fmtNum(q.price, 2, true), 306, top + 22, &fB17, C_LBL);
+    String ct = pctText(c);
+    int cw = tw(ct, &fR14);
+    if (c >= 0) G->fillTriangle(306 - cw - 15, top + 41, 306 - cw - 5, top + 41, 306 - cw - 10, top + 33, col);
+    else G->fillTriangle(306 - cw - 15, top + 33, 306 - cw - 5, top + 33, 306 - cw - 10, top + 41, col);
+    txtR(ct, 306, top + 42, &fR14, col);
+  }
+}
+
+void pageJoke() {
+  header("Witz des Tages");
+  String a, b;
+  jokeToday(a, b);
+  static const lgfx::IFont *const HF[] = {&fR20, &fR17, &fR17, &fR14, &fR11};
+  static const lgfx::IFont *const BF[] = {&fB20, &fB17, &fB14, &fB14, &fB11};
+  fitBlock(a, b, HF, BF, 5, 42, 200, C_LBL, C_YELLOW);
 }
 
 void pageClock() {
@@ -1834,20 +2097,6 @@ void sparkline(const Quote &q, int x0, int y0, int w, int h, uint32_t col) {
   }
 }
 
-void pageQuote(const Quote &q) {
-  header(q.title);
-  if (!q.has) return noData(q.err);
-  txt(fmtNum(q.price, 2, true), 14, 92, &fB42, C_LBL);
-  double p = pct(q);
-  uint32_t col = p >= 0 ? C_GREEN : C_RED;
-  String c = pctText(p);
-  int w = tw(c, &fB17) + 40;
-  G->fillSmoothRoundRect(14, 104, w, 32, 8, col);
-  if (p >= 0) G->fillTriangle(24, 127, 38, 127, 31, 114, C_LBL); else G->fillTriangle(24, 114, 38, 114, 31, 127, C_LBL);
-  txt(c, 44, 127, &fB17, C_LBL);
-  sparkline(q, 14, 144, 292, 52, col);
-}
-
 void drawPage(int i) {
   switch (i) {
     case P_DSL: pageDsl(); break;
@@ -1864,8 +2113,9 @@ void drawPage(int i) {
     case P_CLOCK: pageClock(); break;
     case P_SUN: pageSun(); break;
     case P_WASTE: pageWaste(); break;
-    case P_DAX: pageQuote(quotes[0]); break;
-    case P_NDQ: pageQuote(quotes[1]); break;
+    case P_STOCKS: case P_ETFS: pageList(i); break;
+    case P_JOKE: pageJoke(); break;
+    case P_NINA: pageNina(); break;
   }
 }
 
@@ -1886,12 +2136,14 @@ void footer(int page) {
   if (millis() < toastUntil) {
     txt(toastText, 14, 225, &fR14, C_ORANGE);
   } else {
-    int x = 18;
+    int n = 0;
+    for (int o = 0; o < P_COUNT; o++) n += pageOn(cfg.order[o]);
+    int x = 18, step = n > 1 ? min(11, (BTN_X - 12 - x) / (n - 1)) : 11;  // the dots must not run into the button
     for (int o = 0; o < P_COUNT; o++) {
       int p = cfg.order[o];
       if (!pageOn(p)) continue;
       G->fillSmoothCircle(x, 219, p == page ? 4 : 3, p == page ? C_LBL : C_TER);
-      x += 11;
+      x += step;
     }
   }
   int st = ttsState;
@@ -2013,6 +2265,22 @@ void pageSummary(int i, String &value, String &status, bool &error) {
     value = brk.active ? (brk.time.length() ? brk.time + "  " : String("")) + brk.title : String("Keine Eilmeldung, Seite erscheint nur bei Bedarf");
     return;
   }
+  else if (i == P_NINA) {
+    error = nina.err.length() > 0;
+    status = error ? "Fehler: " + nina.err : nina.has ? ago(nina.okMs) : String("Wird geprüft …");
+    value = nina.active ? (nina.time.length() ? nina.time + "  " : String("")) + nina.head + (nina.n > 1 ? " (+" + String(nina.n - 1) + ")" : String(""))
+                        : "Keine Warnung für " + cfg.ninaName + ", Seite erscheint nur bei Bedarf";
+    return;
+  }
+  else if (i == P_JOKE) { String a, b; jokeToday(a, b); value = a; status = ""; error = false; return; }
+  else if (i == P_STOCKS || i == P_ETFS) {
+    int first = i == P_STOCKS ? 0 : 3;
+    has = false; okMs = millis();
+    for (int k = first; k < first + 3; k++) {
+      if (quotes[k].has) { has = true; if ((long)(quotes[k].okMs - okMs) < 0) okMs = quotes[k].okMs; }
+      if (!err.length() && quotes[k].err.length()) err = cfg.symName[k] + ": " + quotes[k].err;
+    }
+  }
   else if (i == P_NOW || i == P_DAYS || i == P_RAIN) { has = wx.has; okMs = wx.okMs; err = wx.err; }
   else if (i == P_DEP) {
     if (cfg.nStops == 0) { status = "Keine Haltestelle eingerichtet"; error = false; value = ""; return; }
@@ -2026,7 +2294,7 @@ void pageSummary(int i, String &value, String &status, bool &error) {
     if (!cfg.wStreet.length()) { status = "Keine Adresse eingerichtet"; error = false; value = ""; return; }
     has = waste.has; okMs = waste.okMs; err = waste.err;
   }
-  else { const Quote &q = quotes[i - P_DAX]; has = q.has; okMs = q.okMs; err = q.err; }
+  else { has = false; okMs = 0; }
   error = err.length() > 0;
   status = error ? "Fehler: " + err + (has ? ", letzter Wert " + ago(okMs) : String("")) : has ? ago(okMs) : String("Wird geladen …");
   value = "";
@@ -2074,10 +2342,15 @@ void pageSummary(int i, String &value, String &status, bool &error) {
         value += String(WASTE_NAME[k]) + " " + collectionText(nextCollection(k));
       }
       break;
-    default: {
-      const Quote &q = quotes[i - P_DAX];
-      value = fmtNum(q.price, 2, true) + "  " + pctText(pct(q));
+    case P_STOCKS: case P_ETFS: {
+      int first = i == P_STOCKS ? 0 : 3;
+      for (int k = first; k < first + 3; k++) {
+        if (k > first) value += "  ·  ";
+        value += cfg.symName[k] + " " + (quotes[k].has ? pctText(pct(quotes[k])) : String("?"));
+      }
+      break;
     }
+    default: break;
   }
 }
 
@@ -2102,6 +2375,8 @@ void sendState() {
     c["tts"] = cfg.tts; c["voice"] = cfg.voice; c["vol"] = cfg.vol; c["auto"] = cfg.autoRead; c["fb"] = cfg.fallback;
     c["sby"] = cfg.sby; c["sens"] = cfg.sens; c["cyc"] = cfg.cycles; c["thr"] = (int)lroundf(micThreshold());
     c["alarm"] = cfg.alarm;
+    for (int k = 0; k < LIST_N; k++) { c["qs"][k]["s"] = cfg.sym[k]; c["qs"][k]["n"] = cfg.symName[k]; }
+    c["ninaArs"] = cfg.ninaArs; c["ninaName"] = cfg.ninaName; c["ninaAlarm"] = cfg.ninaAlarm; c["ninaDwd"] = cfg.ninaDwd;
     JsonArray vs = c["voices"].to<JsonArray>();
     for (int k = 0; k < VOICE_N; k++) { JsonObject v = vs.add<JsonObject>(); v["id"] = VOICE_ID[k]; v["n"] = VOICE_NAME[k]; }
   }
@@ -2117,7 +2392,7 @@ void sendState() {
 }
 
 void handleConfig() {
-  bool wxChanged = false, routerChanged = false, wasteChanged = false, stopsChanged = false;
+  bool wxChanged = false, routerChanged = false, wasteChanged = false, stopsChanged = false, ninaChanged = false, qsChanged = false;
   {
     Lock l;
     float oldLat = cfg.lat, oldLon = cfg.lon;
@@ -2166,6 +2441,33 @@ void handleConfig() {
     if (server.hasArg("sens")) cfg.sens = constrain(server.arg("sens").toInt(), 0, 10);
     if (server.hasArg("cyc")) cfg.cycles = constrain(server.arg("cyc").toInt(), 1, 10);
     if (server.hasArg("alarm")) cfg.alarm = server.arg("alarm") == "1";
+    if (server.hasArg("qs")) {  // [{"n":"SAP","s":"SAP.DE"}, ...]
+      JsonDocument q;
+      if (!deserializeJson(q, server.arg("qs")) && q.is<JsonArray>())
+        for (int k = 0; k < LIST_N && k < (int)q.size(); k++) {
+          String sy = q[k]["s"] | "", nm = q[k]["n"] | "";
+          sy.trim(); sy.toUpperCase(); nm.trim();
+          if (!sy.length() || sy.length() > 20) continue;
+          if (!nm.length()) nm = sy;
+          if (sy != cfg.sym[k]) { quotes[k].has = false; quotes[k].err = ""; quotes[k].cur = ""; qsChanged = true; }
+          cfg.sym[k] = sy; cfg.symName[k] = nm.substring(0, 20);
+        }
+    }
+    if (server.hasArg("ninaArs")) {
+      String a = server.arg("ninaArs");
+      a.trim();
+      if (a.length() == 5) a += "0000000";  // district key
+      bool ok = a.length() == 12;
+      for (char ch : a) ok = ok && isdigit((unsigned char)ch);
+      if (ok && a != cfg.ninaArs) {
+        cfg.ninaArs = a;
+        cfg.ninaName = server.hasArg("ninaName") ? server.arg("ninaName").substring(0, 40) : a;
+        nina = NinaData();
+        ninaChanged = true;
+      }
+    }
+    if (server.hasArg("ninaAlarm")) cfg.ninaAlarm = server.arg("ninaAlarm") == "1";
+    if (server.hasArg("ninaDwd")) { bool v = server.arg("ninaDwd") == "1"; if (v != cfg.ninaDwd) { cfg.ninaDwd = v; ninaChanged = true; } }
     saveConfig();
     wxChanged = cfg.lat != oldLat || cfg.lon != oldLon;
     routerChanged = cfg.router != oldRouter;
@@ -2178,6 +2480,8 @@ void handleConfig() {
   if (routerChanged) { nextDsl = millis(); nextNet = millis(); }
   if (wasteChanged) nextWaste = millis();
   if (stopsChanged) for (int k = 0; k < MAX_STOPS; k++) nextDep[k] = millis();
+  if (ninaChanged) nextNina = millis();
+  if (qsChanged) for (int k = 0; k < LIST_N; k++) nextQuote[k] = millis();
   applyBrightness(true);
   redrawNow = true;
   sendState();
@@ -2271,12 +2575,14 @@ bool pageOn(int p) {
   if (p == P_WASTE) return cfg.wStreet.length() > 0;
   if (p >= P_NEWS1 && p <= P_NEWS3) return !news.has || p - P_NEWS1 < news.n;
   if (p == P_BREAK) return brk.active && millis() - brk.since < BREAK_MAX;  // only while there is breaking news
+  if (p == P_NINA) return nina.active;                                     // only while there is a warning
   return true;
 }
 
 void fetchOne() {
   if (WiFi.status() != WL_CONNECTED) return;
   if (cfg.pages[P_BREAK] && due(nextBreak)) { nextBreak = millis() + (fetchBreaking() ? BREAK_EVERY : 2 * RETRY); return; }
+  if (cfg.pages[P_NINA] && due(nextNina)) { nextNina = millis() + (fetchNina() ? NINA_EVERY : RETRY); return; }
   if (cfg.pages[P_NET] && due(nextNet)) { nextNet = millis() + (fetchNet() ? NET_EVERY : RETRY); return; }
   bool wantNews = cfg.pages[P_NEWS1] || cfg.pages[P_NEWS2] || cfg.pages[P_NEWS3];
   if (wantNews && due(nextNews)) { nextNews = millis() + (fetchNews() ? NEWS_EVERY : 5 * RETRY); return; }
@@ -2286,8 +2592,10 @@ void fetchOne() {
     for (int i = 0; i < cfg.nStops; i++)
       if (due(nextDep[i])) { nextDep[i] = millis() + (fetchDepartures(i) ? DEP_EVERY : RETRY); return; }
   if (pageOn(P_WASTE) && due(nextWaste)) { nextWaste = millis() + (fetchWaste() ? WASTE_EVERY : 5 * RETRY); return; }
-  for (int i = 0; i < 2; i++)
-    if (cfg.pages[P_DAX + i] && due(nextQuote[i])) { nextQuote[i] = millis() + (fetchQuote(i) ? QUOTE_EVERY : RETRY); return; }
+  for (int i = 0; i < LIST_N; i++) {
+    int pg = i < 3 ? P_STOCKS : P_ETFS;
+    if (cfg.pages[pg] && due(nextQuote[i])) { nextQuote[i] = millis() + (fetchQuote(i) ? QUOTE_EVERY : RETRY); return; }
+  }
 }
 
 void fetchTask(void *) {
@@ -2376,6 +2684,20 @@ void setup() {
     brkAlert = true;
     server.send(200, "text/plain", "ok");
   });
+  server.on("/api/nina", HTTP_POST, [] {  // test: show a sample NINA warning with the siren
+    if (!cfg.pages[P_NINA]) { server.send(409, "text/plain", "page off"); return; }
+    {
+      Lock l;
+      nina.id = "test"; nina.key = "test"; nina.time = clockValid() ? hhmm(time(nullptr)) : String("");
+      nina.head = "Probe: So sieht eine Warnung auf JADE Touch aus";
+      nina.text = "Echte Warnungen kommen von der Warn-App NINA des Bundesamts für Bevölkerungsschutz. Diese Probe verschwindet nach drei Minuten.";
+      nina.sev = "Severe"; nina.provider = "Probe"; nina.n = 1;
+      nina.active = true; nina.test = true;
+    }
+    ninaTestAt = millis();
+    ninaAlert = true;
+    server.send(200, "text/plain", "ok");
+  });
   server.on("/api/mic", HTTP_GET, [] {  // level meter for the sensitivity setting
     float m = micMax; micMax = -96;
     server.sendHeader("Cache-Control", "no-store");
@@ -2396,8 +2718,8 @@ Touch touch;
 bool wakeFromStandby = false;
 int pendingRead = -1;  // page to read aloud as soon as the speech output is free
 
-unsigned long brkHoldUntil = 0;  // a new breaking news item stays at least BREAK_HOLD
-bool alertPending = false;
+unsigned long brkHoldUntil = 0;  // a new breaking news item or warning stays at least BREAK_HOLD
+int alertPending = -1;           // page whose warning sound is still to be played
 
 unsigned long pageMs(int p) {  // how long a page stays
   if (p == detailPage && p >= P_NEWS1 && p <= P_NEWS3) {  // average reading speed, about 180 words a minute
@@ -2518,29 +2840,36 @@ void loop() {
 
   // ---- breaking news: interrupt everything, wake up, warning tone ----
   if (brk.test && millis() - brk.since > 180000) { Lock l; brk.test = false; brk.active = false; }
-  if (brkAlert) {
-    brkAlert = false;
-    if (pageOn(P_BREAK)) {
+  if (nina.test && millis() - ninaTestAt > 180000) { Lock l; nina = NinaData(); nextNina = millis(); }
+  int alertPage = -1;
+  if (ninaAlert) { ninaAlert = false; if (pageOn(P_NINA)) alertPage = P_NINA; }
+  else if (brkAlert) { brkAlert = false; if (pageOn(P_BREAK)) alertPage = P_BREAK; }
+  if (alertPage >= 0) {
+    {
       stopSpeech();
       pendingRead = -1;
       detailPage = -1;
       if (asleep) { asleep = false; rgbLedWrite(LED_PIN, 0, 0, 0); }
       cyclesLeft = cfg.cycles;
       wakeUntil = millis() + BREAK_HOLD;  // full brightness at night, too
-      curPage = P_BREAK;
+      curPage = alertPage;
       renderFrame(cur, curPage);
       cur->pushSprite(0, 0);
       applyBrightness(true);
       brkHoldUntil = millis() + BREAK_HOLD;
       shownAt = lastDraw = millis();
-      alertPending = true;
+      alertPending = alertPage;
     }
   }
-  if (alertPending && !ttsState) {
-    alertPending = false;
-    bool readIt = cfg.autoRead && canSpeak() && !isNight();
-    if (cfg.alarm && !isNight()) alertAndSpeak(readIt ? speechText(P_BREAK) : String(""));  // quiet at night
-    else if (readIt) speak(speechText(P_BREAK));
+  if (alertPending >= 0 && !ttsState) {
+    int pg = alertPending;
+    alertPending = -1;
+    bool night = isNight();
+    // breaking news is quiet at night; the siren sounds at night only for severe and extreme dangers
+    bool tone = pg == P_NINA ? cfg.ninaAlarm && (!night || sevRank(nina.sev) >= 3) : cfg.alarm && !night;
+    bool readIt = cfg.autoRead && canSpeak() && (!night || (pg == P_NINA && tone));
+    if (tone) alertAndSpeak(readIt ? speechText(pg) : String(""), pg == P_NINA ? 2 : 1);
+    else if (readIt) speak(speechText(pg));
   }
 
   // ---- standby: wait for a noise, a touch or speech ----
@@ -2568,7 +2897,7 @@ void loop() {
   lastTts = ttsState;
 
   // ---- automatic page change (paused while reading aloud) ----
-  bool hold = curPage == P_BREAK && (long)(millis() - brkHoldUntil) < 0;
+  bool hold = (curPage == P_BREAK || curPage == P_NINA) && (long)(millis() - brkHoldUntil) < 0;
   if (curPage < 0 || (!ttsState && !hold && millis() - shownAt >= pageMs(curPage)) || !pageOn(curPage)) {
     int nx = stepPage(curPage, 1);
     if (cfg.sby && curPage >= 0 && nx == stepPage(-1, 1)) {  // one run through all pages is complete
