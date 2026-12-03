@@ -1,13 +1,44 @@
 # JADE Touch – JADE mit Farbdisplay, Touch und Sprachausgabe
 
-> **Andere Hardware als das Haupt-JADE.** JADE Touch läuft auf einem **Freenove ESP32-S3 Display (FNK0104B)** mit 2,8-Zoll-Farbdisplay, Touchscreen und Lautsprecher, nicht auf dem ESP8266 mit OLED. Sketch, Bibliotheken, Board-Einstellungen und Installation sind deshalb verschieden. Was gleich bleibt: die Seiten, die Datenquellen und die Weboberfläche.
-> Zum Original für den ESP8266: [README im Hauptordner](../README.md).
+JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprecher und Mikrofon auf Basis des **Freenove ESP32-S3 Display (FNK0104B)**. Es zeigt im Wechsel Uhrzeit, DSL-Geschwindigkeit und Internetverbindung, Wetter, Regen, Sonne, Abfahrten von Bus und Bahn, die Müllabfuhr, Nachrichten und Börsenkurse. Man blättert per Wischen, lässt sich jede Seite mit einer natürlichen deutschen Stimme vorlesen, und bei einer Eilmeldung der tagesschau ertönt ein Warnton. Eingestellt wird alles über eine Weboberfläche im Stil der iOS-Einstellungen.
 
-![Die Seiten von JADE Touch](../docs/bilder/touch/touch-uebersicht.png)
+> **Die kleine Schwester:** JADE Touch ist aus **[JADE](https://github.com/AndiCologne/JADE)** entstanden, dem Infodisplay für einen ESP8266 mit 0,96-Zoll-OLED. Seiten, Datenquellen und Weboberfläche sind weitgehend gleich, Hardware, Sketch, Bibliotheken und Installation aber verschieden.
 
-## Was anders ist als beim Original
+![Die Seiten von JADE Touch](docs/bilder/touch-uebersicht.png)
 
-| | JADE (Original) | JADE Touch |
+## Was JADE Touch anzeigt
+
+| Seite | Inhalt | Quelle |
+|---|---|---|
+| **Uhrzeit und Datum** | Große Uhr mit Sekunden, Wochentag, Datum, Kalenderwoche | Zeitserver (NTP) |
+| **DSL-Leitung** | Synchronisierte Leitungsgeschwindigkeit im Down- und Upload | FRITZ!Box (UPnP, ohne Passwort) |
+| **Internet** | Latenz in Millisekunden mit Verlauf der letzten 15 Minuten, letzter Ausfall, Dauer der aktuellen Verbindung | FRITZ!Box (UPnP) und eigene Messung |
+| **Wetter aktuell** | Temperatur, Wettersymbol, Beschreibung, Tageshöchst- und Tiefstwert | [Open-Meteo](https://open-meteo.com) |
+| **3-Tage-Vorhersage** | Heute und die nächsten zwei Tage mit Symbol, Höchst- und Tiefstwert, Regenwahrscheinlichkeit | Open-Meteo |
+| **Regen** | „Regen erwartet in 5:11 Std.“ oder, wenn es schon regnet, wann er aufhört | Open-Meteo, 15-Minuten-Raster für 24 Stunden |
+| **Sonne** | Sonnenauf- und -untergang am Wetter-Standort, Tagbogen mit dem aktuellen Sonnenstand, verbleibende Helligkeit; nach Sonnenuntergang die Zeiten für morgen | Eigene Berechnung, ohne Internet |
+| **Abfahrten** | Bis zu drei Linien an deinen Haltestellen, jeweils in einer Richtung: nächste und übernächste Abfahrt als Uhrzeit, mit Verspätung, ausgefallene Fahrten werden ausgelassen | [Transitous](https://transitous.org) (offene Fahrplandaten mit Echtzeit) |
+| **Müllabfuhr** | Nächster Termin für Restmüll, Gelbe Tonne und Altpapier; „Morgen“ und „Heute“ werden hervorgehoben | Abfallkalender der [AWB Köln](https://www.awbkoeln.de) (nur Köln) |
+| **Nachricht 1–3** | Die drei Top-Meldungen aus dem Ausland, jede auf einer eigenen Seite; Antippen zeigt den Anreißertext | [tagesschau.de](https://www.tagesschau.de/ausland), RSS |
+| **DAX** | Kurs, Veränderung zum Vortag in Prozent, Tagesverlauf als Mini-Chart | Yahoo Finance |
+| **NASDAQ Composite** | wie DAX | Yahoo Finance |
+| **QR-Code** | Code zum Abscannen, öffnet die Weboberfläche auf dem Handy | – |
+| **Eilmeldung** | Erscheint nur, wenn die tagesschau eine Eilmeldung herausgibt, mit Warnton | [tagesschau.de](https://www.tagesschau.de), API |
+
+Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eigene Anzeigedauer, und die Reihenfolge ist frei wählbar.
+
+<p>
+<img src="docs/bilder/touch-clock.png" alt="Uhrzeit" width="260">
+<img src="docs/bilder/touch-now.png" alt="Wetter aktuell" width="260">
+<img src="docs/bilder/touch-dep.png" alt="Abfahrten" width="260">
+<img src="docs/bilder/touch-waste.png" alt="Müllabfuhr" width="260">
+<img src="docs/bilder/touch-dax.png" alt="DAX" width="260">
+<img src="docs/bilder/touch-eilmeldung.png" alt="Eilmeldung (Probemeldung)" width="260">
+</p>
+
+## Was anders ist als bei JADE
+
+| | [JADE](https://github.com/AndiCologne/JADE) | JADE Touch |
 |---|---|---|
 | Board | ideaspark NodeMCU ESP8266 mit 0,96" OLED | Freenove ESP32-S3 Display FNK0104B |
 | Display | 128 × 64, einfarbig | 320 × 240, Farbe (ILI9341) |
@@ -33,7 +64,7 @@ Beide Geräte können gleichzeitig im selben Netz laufen.
 - Die **Punkte unten links** zeigen, auf welcher Seite du bist.
 - **Nachts** ist das Display gedimmt oder aus; eine Berührung macht es 30 Sekunden lang hell.
 - **Standby:** Nach einer einstellbaren Zahl von Durchläufen durch alle Seiten (1 bis 10) geht das Display aus. Wie lange es an bleibt, ergibt sich also aus den Anzeigezeiten der Seiten. Im Standby atmet die LED auf der Rückseite ruhig blau. Ein **Geräusch** oder eine **Berührung** weckt das Display, es beginnt dann wieder mit der ersten Seite. Die eigene Stimme beim Vorlesen weckt es nicht.
-- Ohne Berührung wechseln die Seiten wie beim Original von selbst.
+- Ohne Berührung wechseln die Seiten von selbst.
 
 Das **Mikrofon** dient nur zum Aufwecken aus dem Standby. Die Firmware misst lediglich die Lautstärke (etwa alle 23 ms) und vergleicht sie mit der Weckschwelle; es wird nichts aufgezeichnet, gespeichert oder übertragen. Die Empfindlichkeit stellst du in der Weboberfläche ein (0 = Mikrofon aus, 1 = nur laute Geräusche, 10 = sehr empfindlich). Eine Live-Pegelanzeige mit Markierung der Schwelle hilft dabei. Ein ruhiger Raum liegt bei etwa −74 dB, Stufe 7 (Voreinstellung) weckt ab −51 dB.
 
@@ -56,6 +87,13 @@ Die Variante FNK0104A (ohne Touch) zeigt die Seiten auch, kann aber nicht wische
 
 Getestet mit `arduino-cli` 1.6 auf einem Raspberry Pi 5.
 
+**0. Repository holen**
+
+```bash
+git clone https://github.com/AndiCologne/JADE-Touch.git
+cd JADE-Touch
+```
+
 **1. ESP32-Unterstützung installieren**
 
 ```bash
@@ -74,7 +112,7 @@ arduino-cli lib install LovyanGFX U8g2 WiFiManager ArduinoJson
 
 Getestete Versionen: LovyanGFX 1.3.0, U8g2 2.36 (nur für die Schriften), WiFiManager 2.0.17, ArduinoJson 7.4. Der Treiber für den Audio-Codec (`es8311.cpp`, Apache-2.0, von Espressif) liegt im Sketch-Ordner. Er ist so angepasst, dass er über `Wire` spricht. Der Originaltreiber aus den Freenove-Beispielen bringt das Board mit Core 3.x in eine Neustart-Schleife („CONFLICT! driver_ng“).
 
-**3. Passwort für Updates per WLAN** (optional): `JADE_Touch/secrets.h` anlegen, genau wie beim Original:
+**3. Passwort für Updates per WLAN** (optional): `JADE_Touch/secrets.h` anlegen:
 
 ```c
 #pragma once
@@ -102,7 +140,7 @@ python3 ~/.arduino15/packages/esp32/hardware/esp32/3.3.13/tools/espota.py \
 
 1. Beim ersten Start zeigt das Display **„WLAN einrichten“** mit einem QR-Code. Scanne ihn mit dem iPhone, oder verbinde dich von Hand mit dem WLAN **„JADE-Touch-Setup“**.
 2. Die Einrichtungsseite öffnet sich meist von selbst, sonst im Browser `192.168.4.1` aufrufen. Dort WLAN wählen und Passwort eingeben.
-3. Danach ist die Weboberfläche unter **http://jade-touch.local** erreichbar. Alle Einstellungen funktionieren wie beim [Original](../README.md#erste-einrichtung): Abfahrten, Müllabfuhr, Wetter-Standort, FRITZ!Box, Nachtmodus, Reihenfolge der Seiten.
+3. Danach ist die Weboberfläche unter **http://jade-touch.local** erreichbar. Alle Einstellungen funktionieren wie bei [JADE](https://github.com/AndiCologne/JADE#erste-einrichtung): Abfahrten, Müllabfuhr, Wetter-Standort, FRITZ!Box, Nachtmodus, Reihenfolge der Seiten.
 4. Im Abschnitt **Vorlesen** die Adresse des Sprachdienstes eintragen, zum Beispiel `http://raspberrypi.local:8765`, und mit „Probehören“ testen.
 
 ## Der JADE-Sprachdienst
@@ -121,7 +159,7 @@ Für die Stimmen nutzt der Dienst die Neural-Stimmen von Microsoft Edge über di
 
 ```bash
 sudo apt install ffmpeg python3-venv
-mkdir -p ~/jade-tts && cp JADE_Touch/sprachdienst/* ~/jade-tts/
+mkdir -p ~/jade-tts && cp sprachdienst/* ~/jade-tts/
 python3 -m venv ~/jade-tts/venv
 ~/jade-tts/venv/bin/pip install -r ~/jade-tts/requirements.txt
 ~/jade-tts/venv/bin/python ~/jade-tts/jade_tts.py     # Test, läuft auf Port 8765
@@ -141,21 +179,23 @@ Der Dienst hält die letzten 40 Ansagen im Speicher, Wiederholungen kommen desha
 ## Projektstruktur
 
 ```
-JADE_Touch/
-├── JADE_Touch.ino   Firmware: Seiten, Touch, Vorlesen, Datenabruf, Webserver
-├── web.h            Weboberfläche (wie beim Original, mit Farb-Live-Ansicht und Abschnitt „Vorlesen“)
-├── types.h          Datenstrukturen
-├── es8311.*         Treiber für den Audio-Codec (Espressif, angepasst)
-├── secrets.h        OTA-Passwort, nur lokal (nicht im Repository)
-└── sprachdienst/
-    ├── jade_tts.py        Sprachdienst (Text → WAV)
-    ├── jade-tts.service   systemd-Unit
-    └── requirements.txt
+JADE-Touch/
+├── JADE_Touch/          Sketch (der Ordner muss so heißen wie die .ino-Datei)
+│   ├── JADE_Touch.ino   Firmware: Seiten, Touch, Vorlesen, Standby, Eilmeldungen, Datenabruf, Webserver
+│   ├── web.h            Weboberfläche
+│   ├── types.h          Datenstrukturen
+│   ├── es8311.*         Treiber für den Audio-Codec (Espressif, angepasst)
+│   └── secrets.h        OTA-Passwort, nur lokal (nicht im Repository)
+├── sprachdienst/
+│   ├── jade_tts.py        Sprachdienst (Text → WAV)
+│   ├── jade-tts.service   systemd-Unit
+│   └── requirements.txt
+└── docs/bilder/         Bilder für diese Anleitung
 ```
 
 ## Schnittstellen
 
-Wie beim Original (`/`, `/api/state`, `/api/config`, `/wifi`), dazu:
+Wie bei JADE (`/`, `/api/state`, `/api/config`, `/wifi`), dazu:
 
 | Adresse | Methode | Zweck |
 |---|---|---|
@@ -185,4 +225,4 @@ curl -d 'text=Der Kaffee ist fertig.' http://jade-touch.local/api/speak
 
 ## Lizenz
 
-[MIT](../LICENSE), wie das ganze Projekt. Ausnahme: `es8311.cpp`, `es8311.h` und `es8311_reg.h` stehen unter Apache-2.0 (Espressif Systems).
+[MIT](LICENSE). Ausnahme: `es8311.cpp`, `es8311.h` und `es8311_reg.h` stehen unter Apache-2.0 (Espressif Systems).

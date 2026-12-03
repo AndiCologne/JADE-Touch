@@ -1,0 +1,6 @@
+build/
+*.bin
+*.elf
+*.map
+.DS_Store
+JADE_Touch/secrets.h
