@@ -147,10 +147,11 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </div>
   <label class="row"><span class="t">Sprachdienst</span><input class="f" id="tts" placeholder="http://raspberrypi:8765" autocomplete="off"></label>
+  <label class="row"><span class="t">Ausweichstimme<small>Google-Stimme aus dem Internet, wenn der Sprachdienst nicht erreichbar ist</small></span><input type="checkbox" class="sw" id="fb"></label>
   <button class="row link" id="try">Probehören</button>
   <button class="row link" id="readNow">Aktuelle Seite vorlesen</button>
 </div>
-<p class="foot">Die Taste „Vorlesen“ unten rechts auf dem Display liest die gezeigte Seite vor. Während die Stimme spricht, heißt sie „Stumm“ und beendet die Ansage (und das automatische Vorlesen). Lange drücken schaltet das automatische Vorlesen ein oder aus. Die Sprache erzeugt der JADE-Sprachdienst im Heimnetz mit einer Microsoft-Neural-Stimme.</p>
+<p class="foot">Die Taste „Vorlesen“ unten rechts auf dem Display liest die gezeigte Seite vor. Während die Stimme spricht, heißt sie „Stumm“ und beendet die Ansage (und das automatische Vorlesen). Lange drücken schaltet das automatische Vorlesen ein oder aus. Die Sprache erzeugt der JADE-Sprachdienst im Heimnetz mit einer Microsoft-Neural-Stimme. Ist er nicht erreichbar (oder keiner eingetragen), spricht die Ausweichstimme: Dann geht der vorzulesende Text an Google Translate, ohne Konto oder Schlüssel. Sie klingt einfacher, und die gewählte Stimme gilt nur für den Sprachdienst.</p>
 
 <h2>Eilmeldungen</h2>
 <div class="group">
@@ -317,7 +318,7 @@ function render(){
   $('#nightNow').textContent=c.nt?(st.sys.night?'Jetzt aktiv':'Aus bis '+String(c.nf).padStart(2,'0')+':00 Uhr'):'';
   renderStops();
   const vs=$('#voice');if(!vs.options.length)(c.voices||[]).forEach(v=>vs.add(new Option(v.n,v.id)));
-  setVal('#voice',c.voice);setVal('#tts',c.tts);if(document.activeElement!==$('#auto'))$('#auto').checked=c.auto;
+  setVal('#voice',c.voice);setVal('#tts',c.tts);if(document.activeElement!==$('#auto'))$('#auto').checked=c.auto;if(document.activeElement!==$('#fb'))$('#fb').checked=c.fb;
   if(document.activeElement!==$('#vol')){$('#vol').value=c.vol;paintRange()}
   if(document.activeElement!==$('#sby'))$('#sby').checked=c.sby;
   if(document.activeElement!==$('#alarm'))$('#alarm').checked=c.alarm;
@@ -438,6 +439,7 @@ async function mic(){if(document.hidden||!st)return;try{const m=await (await fet
 setInterval(mic,400);
 $('#vol').onchange=()=>save({vol:$('#vol').value},'Lautstärke gespeichert');
 $('#auto').onchange=()=>save({auto:$('#auto').checked?1:0},$('#auto').checked?'Automatisches Vorlesen ein':'Automatisches Vorlesen aus');
+$('#fb').onchange=()=>save({fb:$('#fb').checked?1:0},$('#fb').checked?'Ausweichstimme ein':'Ausweichstimme aus');
 $('#voice').onchange=()=>save({voice:$('#voice').value},'Stimme gespeichert');
 $('#tts').onchange=()=>save({tts:$('#tts').value.trim()},'Sprachdienst gespeichert');
 $('#tts').onkeydown=ev=>{if(ev.key==='Enter')$('#tts').blur()};

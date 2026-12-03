@@ -34,3 +34,18 @@ struct BreakData {  // tagesschau Eilmeldung
 
 // touch gesture state
 struct Touch { bool down = false; int x0 = 0, y0 = 0, x = 0, y = 0; unsigned long t0 = 0; };
+
+// ---- speech output ----
+#include "mp3dec.h"  // libhelix MP3 decoder, part of the ESP32 core (for the fallback voice)
+typedef size_t (*PcmSource)(int16_t *dst, size_t max, void *ctx);  // delivers 44.1 kHz mono samples, 0 at the end
+struct WavSrc { const int16_t *p; size_t n; };
+struct Mp3Src {
+  HMP3Decoder dec;
+  int chunk = -1;           // piece being decoded
+  uint8_t *ptr = nullptr;
+  int left = 0;
+  int16_t pcm[2304];
+  int pcmN = 0, pcmPos = 0, rate = 24000, ch = 1;
+  float frac = 1.0f;        // position between the samples a and b
+  int16_t a = 0, b = 0;
+};

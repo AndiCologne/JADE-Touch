@@ -72,7 +72,7 @@ Das **Mikrofon** dient nur zum Aufwecken aus dem Standby. Die Firmware misst led
 
 - **Freenove ESP32-S3 Display FNK0104B** (2,8", 240 × 320, kapazitiver Touch). ESP32-S3 mit 16 MB Flash und 8 MB PSRAM, Audio-Codec ES8311 mit Verstärker, Lautsprecher am PH1.25-Anschluss.
 - USB-C-Kabel und Netzteil
-- Für die Sprachausgabe: ein Rechner im Heimnetz, der den **JADE-Sprachdienst** ausführt (zum Beispiel ein Raspberry Pi, siehe unten)
+- Für die Sprachausgabe: ein Rechner im Heimnetz, der den **JADE-Sprachdienst** ausführt (zum Beispiel ein Raspberry Pi, siehe unten). Ohne ihn spricht die einfachere [Ausweichstimme](#die-ausweichstimme) aus dem Internet.
 
 Die Variante FNK0104A (ohne Touch) zeigt die Seiten auch, kann aber nicht wischen und nicht vorlesen.
 
@@ -141,7 +141,7 @@ python3 ~/.arduino15/packages/esp32/hardware/esp32/3.3.13/tools/espota.py \
 1. Beim ersten Start zeigt das Display **„WLAN einrichten“** mit einem QR-Code. Scanne ihn mit dem iPhone, oder verbinde dich von Hand mit dem WLAN **„JADE-Touch-Setup“**.
 2. Die Einrichtungsseite öffnet sich meist von selbst, sonst im Browser `192.168.4.1` aufrufen. Dort WLAN wählen und Passwort eingeben.
 3. Danach ist die Weboberfläche unter **http://jade-touch.local** erreichbar. Alle Einstellungen funktionieren wie bei [JADE](https://github.com/AndiCologne/JADE#erste-einrichtung): Abfahrten, Müllabfuhr, Wetter-Standort, FRITZ!Box, Nachtmodus, Reihenfolge der Seiten.
-4. Im Abschnitt **Vorlesen** die Adresse des Sprachdienstes eintragen, zum Beispiel `http://raspberrypi.local:8765`, und mit „Probehören“ testen.
+4. Im Abschnitt **Vorlesen** die Adresse des Sprachdienstes eintragen, zum Beispiel `http://raspberrypi.local:8765`, und mit „Probehören“ testen. Ohne Sprachdienst liest JADE Touch mit der Ausweichstimme vor.
 
 ## Der JADE-Sprachdienst
 
@@ -206,11 +206,19 @@ Wie bei JADE (`/`, `/api/state`, `/api/config`, `/wifi`), dazu:
 | `/screen?p=news1&more=1` | GET | Nachricht in der Detailansicht als PNG |
 | `/api/mic` | GET | Lautester Mikrofonpegel seit der letzten Abfrage in dB, Weckschwelle, Standby-Zustand (`{"l":-73,"t":-51,"s":1}`) |
 
-Zusätzliche Felder für `/api/config`: `tts` (Adresse des Sprachdienstes), `voice` (z. B. `de-DE-TanjaNeural`), `vol` (Lautstärke 0–100), `auto` (Seiten automatisch vorlesen, `1`/`0`), `sby` (Standby, `1`/`0`), `cyc` (Durchläufe bis Standby, 1–10), `sens` (Mikrofon-Empfindlichkeit 0–10), `alarm` (Warnton bei Eilmeldungen, `1`/`0`).
+Zusätzliche Felder für `/api/config`: `tts` (Adresse des Sprachdienstes), `voice` (z. B. `de-DE-TanjaNeural`), `vol` (Lautstärke 0–100), `auto` (Seiten automatisch vorlesen, `1`/`0`), `fb` (Ausweichstimme, `1`/`0`), `sby` (Standby, `1`/`0`), `cyc` (Durchläufe bis Standby, 1–10), `sens` (Mikrofon-Empfindlichkeit 0–10), `alarm` (Warnton bei Eilmeldungen, `1`/`0`).
 
 ```bash
 curl -d 'text=Der Kaffee ist fertig.' http://jade-touch.local/api/speak
 ```
+
+## Die Ausweichstimme
+
+Ist der Sprachdienst nicht erreichbar (Raspberry Pi aus, falsche Adresse, keiner eingetragen), liest JADE Touch mit der Sprachausgabe von Google Translate vor. Die braucht weder Konto noch Schlüssel, klingt aber einfacher als die Neural-Stimmen, und die gewählte Stimme gilt dann nicht. Auf dem Display erscheint kurz „Ausweichstimme aktiv“. Danach fragt JADE Touch den Sprachdienst eine Minute lang nicht mehr, damit nicht jede Ansage auf ihn wartet. Zu Google geht nur der vorgelesene Text.
+
+Abschalten lässt sie sich in der Weboberfläche unter **Vorlesen → Ausweichstimme**. Die Schnittstelle ist inoffiziell und könnte sich ändern: Dann meldet das Display „Keine Stimme erreichbar“.
+
+Technisch: Google liefert MP3 (24 kHz, mono) für höchstens etwa 200 Zeichen pro Abruf. JADE Touch teilt den Text an Satzzeichen in Stücke, eine zweite Aufgabe lädt sie, während die ersten schon laufen. Den MP3-Decoder (libhelix) bringt der ESP32-Core mit, die Abtastrate wird linear auf 44,1 kHz umgerechnet.
 
 ## Technische Details
 

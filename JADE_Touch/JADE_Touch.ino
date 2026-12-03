@@ -4,7 +4,7 @@
 // weather, 3-day forecast, rain countdown (Open-Meteo), sun, public transport departures (Transitous / MOTIS),
 // waste collection dates (AWB Köln), world news (tagesschau), QR code to the settings page, DAX and NASDAQ
 // Composite (Yahoo Finance), clock. New: swipe between pages, "Vorlesen" button reads the page aloud
-// (German neural voice from the JADE speech service on the local network, see README).
+// (German neural voice from the JADE speech service on the local network, Google Translate voice as fallback, see README).
 // Web settings at http://jade-touch.local (iOS Settings style). WLAN setup via hotspot "JADE-Touch-Setup".
 // Firmware updates over WLAN with ArduinoOTA (password in secrets.h).
 
@@ -150,6 +150,7 @@ struct Config {
   String voice = "de-DE-TanjaNeural";
   uint8_t vol = 70;                  // 0..100
   bool autoRead = false;             // read every page aloud when it appears
+  bool fallback = true;              // Google voice from the internet when the speech service is unreachable
   bool sby = true;                   // standby: display off after the pages were shown cfg.cycles times
   uint8_t sens = 7;                  // microphone wake-up sensitivity 0 (off, touch only) .. 10
   uint8_t cycles = 1;                // runs through all pages before standby, 1..10
@@ -239,6 +240,7 @@ void loadConfig() {
   cfg.voice = d["voice"] | cfg.voice.c_str();
   cfg.vol = d["vol"] | cfg.vol;
   cfg.autoRead = d["autoRead"] | false;
+  cfg.fallback = d["fallback"] | cfg.fallback;
   cfg.sby = d["sby"] | cfg.sby;
   cfg.sens = min(10, (int)(d["sens"] | (int)cfg.sens));
   cfg.cycles = constrain((int)(d["cycles"] | (int)cfg.cycles), 1, 10);
@@ -257,7 +259,7 @@ void saveConfig() {
   d["nightBr"] = cfg.nightBr; d["nightOff"] = cfg.nightOff;
   d["depTitle"] = cfg.depTitle;
   d["wStreet"] = cfg.wStreet; d["wNo"] = cfg.wNo; d["wAdd"] = cfg.wAdd; d["wLabel"] = cfg.wLabel;
-  d["tts"] = cfg.tts; d["voice"] = cfg.voice; d["vol"] = cfg.vol; d["autoRead"] = cfg.autoRead;
+  d["tts"] = cfg.tts; d["voice"] = cfg.voice; d["vol"] = cfg.vol; d["autoRead"] = cfg.autoRead; d["fallback"] = cfg.fallback;
   d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm;
   String s;
   serializeJson(d, s);
@@ -1008,6 +1010,194 @@ void playAlert() {
   digitalWrite(AMP_EN, HIGH);
 }
 
+// Plays 44.1 kHz mono samples pulled from next() at the set volume; the LED on the back glows blue with the voice.
+void playPcm(PcmSource next, void *ctx) {
+  int32_t gain = cfg.vol * cfg.vol * 256 / 10000;  // perceived loudness is roughly quadratic
+  const size_t BLK = 512;
+  int16_t in[BLK], out[BLK];
+  float env = 0;
+  int lastLed = -1;
+  size_t k;
+  digitalWrite(AMP_EN, LOW);
+  while (!ttsStop && (k = next(in, BLK, ctx)) > 0) {
+    int64_t sq = 0;
+    for (size_t j = 0; j < k; j++) { out[j] = (int16_t)constrain((in[j] * gain) >> 8, -32768, 32767); sq += (int32_t)in[j] * in[j]; }
+    float lvl = min(1.0f, sqrtf((float)sq / k) / 6000.0f);  // speech RMS, independent of the volume setting
+    env = lvl > env ? env + (lvl - env) * 0.6f : env + (lvl - env) * 0.12f;  // fast rise, slow fall
+    int v = 6 + (int)(env * 90);
+    if (v != lastLed) { rgbLedWrite(LED_PIN, v / 25, v / 2, v); lastLed = v; }
+    i2s.write((uint8_t *)out, k * 2);
+  }
+  rgbLedWrite(LED_PIN, 0, 0, 0);
+  memset(out, 0, sizeof out);
+  for (int z = 0; z < 8; z++) i2s.write((uint8_t *)out, sizeof out);  // flush the DMA buffers with silence
+  digitalWrite(AMP_EN, HIGH);
+}
+
+size_t wavSource(int16_t *dst, size_t max, void *ctx) {
+  WavSrc &w = *(WavSrc *)ctx;
+  size_t k = min(max, w.n);
+  memcpy(dst, w.p, k * 2);
+  w.p += k; w.n -= k;
+  return k;
+}
+
+// ---- fallback voice: Google Translate speech (MP3, no account or key needed) when the speech service is unreachable ----
+// The text is cut into pieces of at most 190 bytes (the service accepts about 200 characters). A second task downloads
+// them while the first ones are already playing.
+const int FB_MAX = 40;
+String fbPart[FB_MAX];
+uint8_t *fbBuf[FB_MAX];
+size_t fbLen[FB_MAX];
+volatile int fbN = 0, fbReady = 0;
+volatile bool fbDone = true, fbFailed = false;
+unsigned long piDownAt = 0;  // the speech service did not answer: skip it for a minute
+bool piDown = false;
+
+int fbSplit(const String &text) {
+  String t = text;
+  t.replace("\n", " ");
+  t.trim();
+  int n = 0;
+  while (t.length() && n < FB_MAX) {
+    int cut = t.length();
+    if (cut > 190) {
+      cut = -1;
+      const char *marks[] = {". ", "! ", "? ", ": ", "; ", ", ", " "};
+      for (const char *m : marks) {
+        for (int i = 190 - (int)strlen(m); i > 40; i--)
+          if (!strncmp(t.c_str() + i, m, strlen(m))) { cut = i + strlen(m) - 1; break; }
+        if (cut > 0) break;
+      }
+      if (cut <= 0) { cut = 190; while (cut > 0 && ((uint8_t)t[cut] & 0xC0) == 0x80) cut--; }  // never split a UTF-8 character
+    }
+    String p = t.substring(0, cut);
+    p.trim();
+    if (p.length()) fbPart[n++] = p;
+    t = t.substring(cut);
+    t.trim();
+  }
+  return n;
+}
+
+uint8_t *fbFetch(const String &part, size_t &len) {
+  len = 0;
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.setConnectTimeout(5000);
+  h.setTimeout(10000);
+  h.useHTTP10(true);  // plain body until the server closes, no chunked encoding
+  if (!h.begin(c, "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=de&q=" + urlEncode(part))) return nullptr;
+  h.setUserAgent("Mozilla/5.0");
+  uint8_t *buf = nullptr;
+  if (h.GET() == 200) {
+    size_t cap = 65536;
+    buf = (uint8_t *)ps_malloc(cap);
+    auto *st = h.getStreamPtr();
+    unsigned long last = millis();
+    while (buf && !ttsStop && millis() - last < 8000 && (st->connected() || st->available())) {
+      int a = st->available();
+      if (a <= 0) { delay(2); continue; }
+      if (len + a > cap) {
+        if (cap >= 1048576) break;
+        uint8_t *nb = (uint8_t *)ps_realloc(buf, cap * 2);
+        if (!nb) break;
+        buf = nb; cap *= 2;
+      }
+      len += st->read(buf + len, min((size_t)a, cap - len));
+      last = millis();
+    }
+    if (len < 200) { free(buf); buf = nullptr; len = 0; }  // too short for speech
+  }
+  h.end();
+  return buf;
+}
+
+void fbDownloader(void *) {
+  for (int i = 0; i < fbN && !ttsStop; i++) {
+    fbBuf[i] = fbFetch(fbPart[i], fbLen[i]);
+    if (!fbBuf[i]) { fbFailed = true; break; }
+    fbReady = i + 1;
+  }
+  fbDone = true;
+  vTaskDelete(nullptr);
+}
+
+
+bool mp3Sample(Mp3Src &m, int16_t &s) {  // next decoded sample at the MP3 sample rate
+  while (m.pcmPos >= m.pcmN) {
+    if (m.left <= 0) {
+      if (m.chunk + 1 >= fbN) return false;
+      while (fbReady <= m.chunk + 1 && !fbDone && !ttsStop) {  // piece still loading: keep the speaker fed with silence
+        int16_t z[256] = {0};
+        i2s.write((uint8_t *)z, sizeof z);
+      }
+      if (ttsStop || fbReady <= m.chunk + 1) return false;
+      m.chunk++;
+      m.ptr = fbBuf[m.chunk];
+      m.left = fbLen[m.chunk];
+    }
+    int off = MP3FindSyncWord(m.ptr, m.left);
+    if (off < 0) { m.left = 0; continue; }
+    m.ptr += off; m.left -= off;
+    int r = MP3Decode(m.dec, &m.ptr, &m.left, m.pcm, 0);
+    if (r == ERR_MP3_INDATA_UNDERFLOW) { m.left = 0; continue; }
+    if (r == ERR_MP3_MAINDATA_UNDERFLOW) continue;  // bit reservoir still filling
+    if (r) { m.ptr++; m.left--; continue; }         // damaged frame: search the next one
+    MP3FrameInfo fi;
+    MP3GetLastFrameInfo(m.dec, &fi);
+    m.rate = fi.samprate; m.ch = fi.nChans; m.pcmN = fi.outputSamps; m.pcmPos = 0;
+  }
+  if (m.ch == 2) { s = (m.pcm[m.pcmPos] + m.pcm[m.pcmPos + 1]) / 2; m.pcmPos += 2; }
+  else s = m.pcm[m.pcmPos++];
+  return true;
+}
+
+size_t mp3Source(int16_t *dst, size_t max, void *ctx) {  // resampled linearly to 44.1 kHz
+  Mp3Src &m = *(Mp3Src *)ctx;
+  size_t n = 0;
+  while (n < max) {
+    while (m.frac >= 1.0f) {
+      m.a = m.b;
+      if (!mp3Sample(m, m.b)) return n;
+      m.frac -= 1.0f;
+    }
+    dst[n++] = m.a + (int16_t)((m.b - m.a) * m.frac);
+    m.frac += (float)m.rate / EXAMPLE_SAMPLE_RATE;
+  }
+  return n;
+}
+
+// Speaks text with the fallback voice. Returns an error text, or "" when it was played (or stopped).
+String speakFallback(const String &text) {
+  fbN = fbSplit(text);
+  if (!fbN) return "";
+  fbReady = 0; fbFailed = false; fbDone = false;
+  for (int i = 0; i < FB_MAX; i++) fbBuf[i] = nullptr;
+  if (xTaskCreatePinnedToCore(fbDownloader, "ttsdl", 10240, nullptr, 2, nullptr, 1) != pdPASS) { fbDone = true; return "Zu wenig Speicher"; }
+  while (!fbReady && !fbDone && !ttsStop) delay(10);
+  String err;
+  if (fbReady && !ttsStop) {
+    Mp3Src *m = new (std::nothrow) Mp3Src;
+    if (m && (m->dec = MP3InitDecoder())) {
+      ttsState = 2;
+      redrawNow = true;
+      playPcm(mp3Source, m);
+      MP3FreeDecoder(m->dec);
+    } else err = "Zu wenig Speicher";
+    delete m;
+  } else if (!ttsStop) err = "Keine Stimme erreichbar";
+  if (fbFailed && !ttsStop && !err.length() && fbReady < fbN) err = "Ausweichstimme abgebrochen";
+  bool stop = ttsStop;
+  ttsStop = true;  // let the downloader finish early
+  while (!fbDone) delay(10);
+  ttsStop = stop;
+  for (int i = 0; i < FB_MAX; i++) { free(fbBuf[i]); fbBuf[i] = nullptr; }
+  for (int i = 0; i < fbN; i++) fbPart[i] = String();
+  return err;
+}
+
 void ttsRun(void *) {
   uint8_t *buf = nullptr;
   size_t len = 0;
@@ -1019,9 +1209,12 @@ void ttsRun(void *) {
     ttsAlert = false;
     if (ttsText.length() && !ttsStop) { ttsState = 1; redrawNow = true; delay(400); }
   }
-  if (ttsText.length() && !ttsStop) {
+  bool wasDown = piDown;
+  bool usePi = ttsUrl.length() && (!cfg.fallback || !piDown || millis() - piDownAt > 60000);
+  if (ttsText.length() && !ttsStop && usePi) {
     WiFiClient c;
     HTTPClient h;
+    h.setConnectTimeout(3000);
     h.setTimeout(20000);
     h.useHTTP10(true);
     if (!h.begin(c, ttsUrl + "/tts?voice=" + urlEncode(ttsVoice) + "&text=" + urlEncode(ttsText))) err = "Adresse ungültig";
@@ -1042,8 +1235,15 @@ void ttsRun(void *) {
         }
         if ((int)len < size && !ttsStop) err = "Übertragung abgebrochen";
       }
+      if (code < 0) { if (!piDown) Serial.println("Sprachdienst nicht erreichbar, Ausweichstimme"); piDown = true; piDownAt = millis(); }
+      else if (!err.length()) piDown = false;
       h.end();
     }
+  }
+  if (ttsText.length() && !ttsStop && cfg.fallback && (!usePi || err.length())) {
+    if (err.length() && !wasDown) toast("Ausweichstimme aktiv");
+    free(buf); buf = nullptr;
+    err = speakFallback(ttsText);
   }
   if (err.length()) toast(err);
   if (buf && !err.length() && !ttsStop) {
@@ -1057,29 +1257,8 @@ void ttsRun(void *) {
     if (dataAt) {
       ttsState = 2;
       redrawNow = true;
-      int vol = cfg.vol;
-      digitalWrite(AMP_EN, LOW);
-      int16_t *s = (int16_t *)(buf + dataAt);
-      size_t n = dataLen / 2;
-      int32_t gain = vol * vol * 256 / 10000;  // perceived loudness is roughly quadratic
-      const size_t BLK = 512;
-      int16_t out[BLK];
-      float env = 0;  // LED on the back glows blue and follows the loudness of the voice
-      int lastLed = -1;
-      for (size_t i = 0; i < n && !ttsStop; i += BLK) {
-        size_t k = min(BLK, n - i);
-        int64_t sq = 0;
-        for (size_t j = 0; j < k; j++) { out[j] = (int16_t)constrain((s[i + j] * gain) >> 8, -32768, 32767); sq += (int32_t)s[i + j] * s[i + j]; }
-        float lvl = min(1.0f, sqrtf((float)sq / k) / 6000.0f);  // speech RMS, independent of the volume setting
-        env = lvl > env ? env + (lvl - env) * 0.6f : env + (lvl - env) * 0.12f;  // fast rise, slow fall
-        int v = 6 + (int)(env * 90);
-        if (v != lastLed) { rgbLedWrite(LED_PIN, v / 25, v / 2, v); lastLed = v; }
-        i2s.write((uint8_t *)out, k * 2);
-      }
-      rgbLedWrite(LED_PIN, 0, 0, 0);
-      memset(out, 0, sizeof out);
-      for (int z = 0; z < 8; z++) i2s.write((uint8_t *)out, sizeof out);  // flush the DMA buffers with silence
-      digitalWrite(AMP_EN, HIGH);
+      WavSrc w{(const int16_t *)(buf + dataAt), dataLen / 2};
+      playPcm(wavSource, &w);
     } else toast("Ungültige Antwort");
   }
   free(buf);
@@ -1089,25 +1268,27 @@ void ttsRun(void *) {
   vTaskDelete(nullptr);
 }
 
+bool canSpeak() { return cfg.tts.length() || cfg.fallback; }
+
 void speak(const String &text) {
   if (ttsState) { ttsStop = true; return; }  // second tap stops
-  if (!cfg.tts.length()) { toast("Kein Sprachdienst eingerichtet"); return; }
+  if (!canSpeak()) { toast("Kein Sprachdienst eingerichtet"); return; }
   if (WiFi.status() != WL_CONNECTED) { toast("Kein WLAN"); return; }
   ttsText = text; ttsUrl = cfg.tts; ttsVoice = cfg.voice;
   while (ttsUrl.endsWith("/")) ttsUrl.remove(ttsUrl.length() - 1);
-  if (!ttsUrl.startsWith("http")) ttsUrl = "http://" + ttsUrl;
+  if (ttsUrl.length() && !ttsUrl.startsWith("http")) ttsUrl = "http://" + ttsUrl;
   ttsStop = false;
   ttsState = 1;
   redrawNow = true;
   xTaskCreatePinnedToCore(ttsRun, "tts", 8192, nullptr, 3, nullptr, 1);
 }
 
-void alertAndSpeak(const String &text) {  // warning tone, then the text if there is one and a speech service
+void alertAndSpeak(const String &text) {  // warning tone, then the text if there is one and a voice
   if (ttsState) return;
-  bool say = text.length() && cfg.tts.length() && WiFi.status() == WL_CONNECTED;
+  bool say = text.length() && canSpeak() && WiFi.status() == WL_CONNECTED;
   ttsText = say ? text : String(""); ttsUrl = cfg.tts; ttsVoice = cfg.voice;
   while (ttsUrl.endsWith("/")) ttsUrl.remove(ttsUrl.length() - 1);
-  if (!ttsUrl.startsWith("http")) ttsUrl = "http://" + ttsUrl;
+  if (ttsUrl.length() && !ttsUrl.startsWith("http")) ttsUrl = "http://" + ttsUrl;
   ttsStop = false;
   ttsAlert = true;
   ttsState = 2;
@@ -1917,7 +2098,7 @@ void sendState() {
     stopsToJson(c["stops"].to<JsonArray>());
     c["dt"] = cfg.depTitle; c["ws"] = cfg.wStreet; c["wn"] = cfg.wNo; c["wa"] = cfg.wAdd; c["wl"] = cfg.wLabel;
     c["nt"] = cfg.night; c["nf"] = cfg.nightFrom; c["ne"] = cfg.nightTo; c["nb"] = cfg.nightBr; c["noff"] = cfg.nightOff;
-    c["tts"] = cfg.tts; c["voice"] = cfg.voice; c["vol"] = cfg.vol; c["auto"] = cfg.autoRead;
+    c["tts"] = cfg.tts; c["voice"] = cfg.voice; c["vol"] = cfg.vol; c["auto"] = cfg.autoRead; c["fb"] = cfg.fallback;
     c["sby"] = cfg.sby; c["sens"] = cfg.sens; c["cyc"] = cfg.cycles; c["thr"] = (int)lroundf(micThreshold());
     c["alarm"] = cfg.alarm;
     JsonArray vs = c["voices"].to<JsonArray>();
@@ -1979,6 +2160,7 @@ void handleConfig() {
     if (server.hasArg("voice")) cfg.voice = server.arg("voice").substring(0, 48);
     if (server.hasArg("vol")) cfg.vol = constrain(server.arg("vol").toInt(), 0, 100);
     if (server.hasArg("auto")) { cfg.autoRead = server.arg("auto") == "1"; if (!cfg.autoRead) stopSpeech(); }
+    if (server.hasArg("fb")) cfg.fallback = server.arg("fb") == "1";
     if (server.hasArg("sby")) cfg.sby = server.arg("sby") == "1";
     if (server.hasArg("sens")) cfg.sens = constrain(server.arg("sens").toInt(), 0, 10);
     if (server.hasArg("cyc")) cfg.cycles = constrain(server.arg("cyc").toInt(), 1, 10);
@@ -2221,7 +2403,7 @@ unsigned long pageMs(int p) {  // how long a page stays
 
 void pageShown(int p) {  // called whenever a new page appears
   if (p != detailPage) detailPage = -1;
-  if (cfg.autoRead && !isNight() && cfg.tts.length()) pendingRead = p;
+  if (cfg.autoRead && !isNight() && canSpeak()) pendingRead = p;
 }
 
 // ---- standby ----
@@ -2318,7 +2500,7 @@ void loop() {
       // tap on a headline: more about it (tap again: back to the headline)
       stopSpeech();
       detailPage = detailPage == curPage ? -1 : curPage;
-      pendingRead = detailPage >= 0 && cfg.autoRead && cfg.tts.length() ? curPage : -1;
+      pendingRead = detailPage >= 0 && cfg.autoRead && canSpeak() ? curPage : -1;
       renderFrame(cur, curPage);
       cur->pushSprite(0, 0);
       shownAt = lastDraw = millis();
@@ -2348,7 +2530,7 @@ void loop() {
   }
   if (alertPending && !ttsState) {
     alertPending = false;
-    bool readIt = cfg.autoRead && cfg.tts.length() && !isNight();
+    bool readIt = cfg.autoRead && canSpeak() && !isNight();
     if (cfg.alarm && !isNight()) alertAndSpeak(readIt ? speechText(P_BREAK) : String(""));  // quiet at night
     else if (readIt) speak(speechText(P_BREAK));
   }
