@@ -68,6 +68,24 @@ Beide Geräte können gleichzeitig im selben Netz laufen.
 
 Das **Mikrofon** dient nur zum Aufwecken aus dem Standby. Die Firmware misst lediglich die Lautstärke (etwa alle 23 ms) und vergleicht sie mit der Weckschwelle; es wird nichts aufgezeichnet, gespeichert oder übertragen. Die Empfindlichkeit stellst du in der Weboberfläche ein (0 = Mikrofon aus, 1 = nur laute Geräusche, 10 = sehr empfindlich). Eine Live-Pegelanzeige mit Markierung der Schwelle hilft dabei. Ein ruhiger Raum liegt bei etwa −74 dB, Stufe 7 (Voreinstellung) weckt ab −51 dB.
 
+## Weboberfläche
+
+![Weboberfläche im hellen und dunklen Modus](docs/bilder/web-hell-dunkel.png)
+
+Erreichbar unter **http://jade-touch.local** (oder über die IP-Adresse auf der Seite „QR-Code“). Hell oder dunkel richtet sich nach der Einstellung des Handys oder Rechners. Einzeln in voller Größe: [hell](docs/bilder/web-hell.png), [dunkel](docs/bilder/web-dunkel.png).
+
+- **Live-Ansicht** des Displays mit Seitenpunkten und Vorlesen-Taste
+- **Seiten** ein- und ausschalten, jede mit eigener **Anzeigedauer**, Reihenfolge per Griff ≡ verschieben
+- **Helligkeit** und **Standby** mit Durchläufen, Mikrofon-Empfindlichkeit und Live-Pegel
+- **Vorlesen:** automatisch vorlesen, Lautstärke, optionaler Sprachdienst, Probehören
+- **Eilmeldungen:** Warnton ein oder aus, Probemeldung
+- **Nachtmodus:** Zeitraum, Nachthelligkeit oder Display ganz aus
+- **Abfahrten, Müllabfuhr, Wetter-Standort** wie bei JADE
+- **Netzwerk:** FRITZ!Box, WLAN, Signal, Laufzeit, Firmware
+- **JADE neu starten** und **WLAN neu einrichten**
+
+Die Bilder zeigen Beispieldaten.
+
 ## Hardware
 
 - **Freenove ESP32-S3 Display FNK0104B** (2,8", 240 × 320, kapazitiver Touch). ESP32-S3 mit 16 MB Flash und 8 MB PSRAM, Audio-Codec ES8311 mit Verstärker, Lautsprecher am PH1.25-Anschluss.
