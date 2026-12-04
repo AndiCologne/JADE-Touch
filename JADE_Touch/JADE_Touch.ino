@@ -84,7 +84,10 @@ Preferences prefs;
 SemaphoreHandle_t mtx;
 struct Lock { Lock() { xSemaphoreTakeRecursive(mtx, portMAX_DELAY); } ~Lock() { xSemaphoreGiveRecursive(mtx); } };
 
-const int W = 320, H = 240, FOOT = 204;
+// Screen size and layout measures; they change with the orientation (see setOrientation)
+int W = 320, H = 240;
+int XR = 306, LW = 292, XC = 160, DY = 0;  // right text edge, line width, centre, extra height in portrait / 2
+bool PT = false;                            // portrait
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
 const char *FW_VERSION = "1.2";
@@ -167,6 +170,7 @@ struct Config {
   uint8_t cycles = 1;                // runs through all pages before standby, 1..10
   bool alarm = true;                 // rising warning tone for breaking news (never at night)
   bool alertRead = true;             // read breaking news and NINA warnings aloud after the tone
+  uint8_t orient = 0;                // 0 landscape, 1 landscape turned, 2 portrait, 3 portrait turned
   uint8_t alarmVol = 1;              // loudness of warning tone and siren: 0 quiet, 1 medium, 2 loud
   String sym[LIST_N], symName[LIST_N];  // shares (0..2) and ETFs (3..5)
   String ninaArs = "053150000000";   // official regional key of the district (Köln)
@@ -266,6 +270,7 @@ void loadConfig() {
   cfg.alarm = d["alarm"] | cfg.alarm;
   cfg.alertRead = d["alertRead"] | cfg.alertRead;
   cfg.alarmVol = min(2, (int)(d["alarmVol"] | (int)cfg.alarmVol));
+  cfg.orient = min(3, (int)(d["orient"] | (int)cfg.orient));
   cfg.rate = constrain((int)(d["rate"] | (int)cfg.rate), 100, 150);
   for (int i = 0; i < LIST_N && i < (int)d["qs"].size(); i++) {
     String sy = d["qs"][i]["s"] | "";
@@ -290,7 +295,7 @@ void saveConfig() {
   d["depTitle"] = cfg.depTitle;
   d["wStreet"] = cfg.wStreet; d["wNo"] = cfg.wNo; d["wAdd"] = cfg.wAdd; d["wLabel"] = cfg.wLabel;
   d["tts"] = cfg.tts; d["voice"] = cfg.voice; d["vol"] = cfg.vol; d["autoRead"] = cfg.autoRead; d["fallback"] = cfg.fallback;
-  d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm; d["alertRead"] = cfg.alertRead; d["rate"] = cfg.rate; d["alarmVol"] = cfg.alarmVol;
+  d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm; d["alertRead"] = cfg.alertRead; d["rate"] = cfg.rate; d["alarmVol"] = cfg.alarmVol; d["orient"] = cfg.orient;
   for (int i = 0; i < LIST_N; i++) { d["qs"][i]["s"] = cfg.sym[i]; d["qs"][i]["n"] = cfg.symName[i]; }
   d["ninaArs"] = cfg.ninaArs; d["ninaName"] = cfg.ninaName; d["ninaAlarm"] = cfg.ninaAlarm; d["ninaDwd"] = cfg.ninaDwd;
   String s;
@@ -1649,13 +1654,14 @@ void txtR(const String &s, int rx, int y, const lgfx::IFont *f, uint32_t col) { 
 int tw(const String &s, const lgfx::IFont *f) { G->setFont(f); return G->textWidth(s.c_str()); }
 
 void header(const String &title) {
+  String clk = clockValid() ? hhmm(time(nullptr)) : String("--:--");
   txt(title, 14, 28, &fB17, C_LBL);
-  txtR(clockValid() ? hhmm(time(nullptr)) : String("--:--"), 306, 28, &fR17, C_SEC);
+  if (tw(title, &fB17) + 12 + tw(clk, &fR17) <= LW) txtR(clk, XR, 28, &fR17, C_SEC);  // a long title (portrait) leaves out the time
 }
 
 void noData(const String &err) {
-  txtC("Keine Daten", 160, 112, &fB20, C_LBL);
-  txtC(err.length() ? err : String("wird geladen ..."), 160, 142, &fR14, C_SEC);
+  txtC("Keine Daten", XC, 112 + DY, &fB20, C_LBL);
+  txtC(err.length() ? err : String("wird geladen ..."), XC, 142 + DY, &fR14, C_SEC);
 }
 
 void ring(int x, int y, int r, int t, uint32_t col) {  // degree sign etc.
@@ -1738,14 +1744,16 @@ void rateRow(int base, bool up, float mbit) {
   arrowGlyph(14, base, up, up ? C_GREEN : C_BLUE);
   String v = fmtNum(mbit, 1, false);
   txt(v, 54, base, &fB42, C_LBL);
-  txt("Mbit/s", 54 + tw(v, &fB42) + 10, base, &fR17, C_SEC);
+  int ux = 54 + tw(v, &fB42) + 10;
+  if (ux + tw("Mbit/s", &fR17) <= XR) txt("Mbit/s", ux, base, &fR17, C_SEC);
+  else txt("Mbit/s", 54, base + 24, &fR17, C_SEC);  // narrow (portrait): unit below the number
 }
 
 void pageDsl() {
   header("DSL-Leitung");
   if (!dsl.has) return noData(dsl.err);
-  rateRow(105, false, dsl.down);
-  rateRow(178, true, dsl.up);
+  rateRow(PT ? 120 : 105, false, dsl.down);
+  rateRow(PT ? 220 : 178, true, dsl.up);
 }
 
 void bigTemp(float t, int x, int base) {
@@ -1757,31 +1765,39 @@ void bigTemp(float t, int x, int base) {
 void pageNow() {
   header(cfg.place);
   if (!wx.has) return noData(wx.err);
-  bigTemp(wx.temp, 14, 112);
-  weatherIcon(206, 44, 6.0f, wx.code, wx.isDay);
-  txt(weatherText(wx.code), 14, 158, &fB20, C_LBL);
-  txt("H " + deg(wx.dayHi[0]) + "   T " + deg(wx.dayLo[0]), 14, 190, &fR17, C_SEC);
+  bigTemp(wx.temp, 14, PT ? 120 : 112);
+  weatherIcon(XR - 100, PT ? 46 : 44, 6.0f, wx.code, wx.isDay);
+  String wt = weatherText(wx.code);
+  txt(wt, 14, PT ? 210 : 158, tw(wt, &fB20) <= LW ? &fB20 : &fB17, C_LBL);
+  txt("H " + deg(wx.dayHi[0]) + "   T " + deg(wx.dayLo[0]), 14, PT ? 246 : 190, &fR17, C_SEC);
 }
 
 void pageDays() {
   header("Vorhersage");
   if (!wx.has) return noData(wx.err);
+  // portrait: the columns are narrower, so the low temperature goes below the high one
+  const int yDay = PT ? 76 : 64, yIcon = PT ? 92 : 76, yHi = PT ? 176 : 160, yLo = 206, yPop = PT ? 226 : 174;
   for (int i = 0; i < 3; i++) {
-    int cx = 54 + i * 106;
-    if (i) G->drawFastVLine(cx - 53, 48, 140, C_CELL2);
+    int cx = W / 6 + i * W / 3;
+    if (i) G->drawFastVLine(cx - W / 6, 48, PT ? 210 : 140, C_CELL2);
     struct tm d;
     localtime_r(&wx.dayT[i], &d);
-    txtC(i == 0 ? String("Heute") : String(WDAY_LONG[d.tm_wday]).substring(0, 2), cx, 64, &fB17, C_LBL);
-    weatherIcon(cx - 26, 76, 3.25f, wx.dayCode[i], true);
+    txtC(i == 0 ? String("Heute") : String(WDAY_LONG[d.tm_wday]).substring(0, 2), cx, yDay, &fB17, C_LBL);
+    weatherIcon(cx - 26, yIcon, 3.25f, wx.dayCode[i], true);
     String hi = deg(wx.dayHi[i]), lo = deg(wx.dayLo[i]);
-    int wh = tw(hi, &fB20), wl = tw(lo, &fR20), x = cx - (wh + 8 + wl) / 2;
-    txt(hi, x, 160, &fB20, C_LBL);
-    txt(lo, x + wh + 8, 160, &fR20, C_SEC);
+    if (PT) {
+      txtC(hi, cx, yHi, &fB20, C_LBL);
+      txtC(lo, cx, yLo, &fR20, C_SEC);
+    } else {
+      int wh = tw(hi, &fB20), wl = tw(lo, &fR20), x = cx - (wh + 8 + wl) / 2;
+      txt(hi, x, yHi, &fB20, C_LBL);
+      txt(lo, x + wh + 8, yHi, &fR20, C_SEC);
+    }
     if (wx.dayPop[i] >= 10) {
       String p = String(wx.dayPop[i]) + " %";
       int w = tw(p, &fR14), px = cx - (w + 16) / 2;
-      drop(px, 174, C_BLUE);
-      txt(p, px + 16, 189, &fR14, C_BLUE);
+      drop(px, yPop, C_BLUE);
+      txt(p, px + 16, yPop + 15, &fR14, C_BLUE);
     }
   }
 }
@@ -1808,16 +1824,18 @@ void pageRain() {
   if (st < 0) return noData(wx.err);
   if (st == 0) {
     txt("Trocken", 14, 90, &fB35, C_LBL);
-    txt("Kein Regen in den", 14, 128, &fR17, C_SEC);
-    txt("nächsten 24 Stunden", 14, 152, &fR17, C_SEC);
-    weatherIcon(222, 44, 5.0f, wx.code <= 2 ? wx.code : 3, wx.isDay);
+    txt("Kein Regen in den", 14, 128, PT ? &fR14 : &fR17, C_SEC);
+    txt("nächsten 24 Stunden", 14, 152, PT ? &fR14 : &fR17, C_SEC);
+    if (PT) weatherIcon(XC - 40, 176, 5.0f, wx.code <= 2 ? wx.code : 3, wx.isDay);
+    else weatherIcon(222, 44, 5.0f, wx.code <= 2 ? wx.code : 3, wx.isDay);
     return;
   }
   if (st == 2 && at == 0) {
     txt("Es regnet", 14, 90, &fB35, C_LBL);
-    txt("Kein Ende in den", 14, 128, &fR17, C_SEC);
-    txt("nächsten 24 Stunden", 14, 152, &fR17, C_SEC);
-    weatherIcon(222, 44, 5.0f, 61, true);
+    txt("Kein Ende in den", 14, 128, PT ? &fR14 : &fR17, C_SEC);
+    txt("nächsten 24 Stunden", 14, 152, PT ? &fR14 : &fR17, C_SEC);
+    if (PT) weatherIcon(XC - 40, 176, 5.0f, 61, true);
+    else weatherIcon(222, 44, 5.0f, 61, true);
     return;
   }
   txt(st == 1 ? "Regen erwartet in" : "Regen hört auf in", 14, 62, &fR17, C_SEC);
@@ -1825,8 +1843,8 @@ void pageRain() {
   txt(d, 14, 112, &fB42, C_LBL);
   txt("Std.", 14 + tw(d, &fB42) + 8, 112, &fR17, C_SEC);
   txt("ca. " + hhmm(at) + " Uhr", 14, 144, &fR17, C_LBL);
-  weatherIcon(236, 48, 4.2f, st == 1 ? 61 : 2, true);
-  rainBars(14, 184, 292, 24);
+  if (PT) { weatherIcon(XC - 34, 160, 4.2f, st == 1 ? 61 : 2, true); rainBars(14, 262, LW, 24); }
+  else { weatherIcon(236, 48, 4.2f, st == 1 ? 61 : 2, true); rainBars(14, 184, 292, 24); }
 }
 
 void pageDep() {
@@ -1834,17 +1852,18 @@ void pageDep() {
     int w = tw(cfg.depTitle, &fB17) + 16;
     G->fillSmoothRoundRect(14, 8, w, 28, 6, C_RED);
     txt(cfg.depTitle, 22, 29, &fB17, C_LBL);
-    txtR(clockValid() ? hhmm(time(nullptr)) : String("--:--"), 306, 28, &fR17, C_SEC);
+    txtR(clockValid() ? hhmm(time(nullptr)) : String("--:--"), XR, 28, &fR17, C_SEC);
   } else header("Abfahrten");
   if (cfg.nStops == 0) {
-    txtC("Keine Haltestelle", 160, 112, &fB20, C_LBL);
-    txtC("in " + String(HOSTNAME) + ".local einrichten", 160, 142, &fR14, C_SEC);
+    txtC("Keine Haltestelle", XC, 112 + DY, &fB20, C_LBL);
+    txtC("in " + String(HOSTNAME) + ".local einrichten", XC, 142 + DY, &fR14, C_SEC);
     return;
   }
   bool any = false;
   for (int i = 0; i < cfg.nStops; i++) any |= deps[i].has;
   if (!any) return noData(deps[0].err);
-  int gap = cfg.nStops <= 2 ? 62 : 52, top = cfg.nStops <= 2 ? 92 : 82;
+  // portrait: name on the first line, departure times on the second
+  int gap = PT ? (cfg.nStops <= 2 ? 96 : 78) : cfg.nStops <= 2 ? 62 : 52, top = PT ? (cfg.nStops <= 2 ? 96 : 80) : cfg.nStops <= 2 ? 92 : 82;
   for (int i = 0; i < cfg.nStops; i++) {
     int base = top + i * gap;
     const Stop &s = cfg.stops[i];
@@ -1856,12 +1875,18 @@ void pageDep() {
     int n = depTimes(i, t, 2);
     String t1 = n ? hhmm(t[0]) : String(deps[i].has ? "-" : "?"), t2 = n > 1 ? hhmm(t[1]) : String("");
     int w2 = t2.length() ? tw(t2, &fR17) + 10 : 0;
-    if (w2) txtR(t2, 306, base - 1, &fR17, C_SEC);
     int w1 = tw(t1, &fB20);
-    txtR(t1, 306 - w2, base, &fB20, C_LBL);
+    if (PT) {
+      txt(t1, 14 + bw + 8, base + 32, &fB20, C_LBL);
+      if (w2) txt(t2, 14 + bw + 8 + w1 + 12, base + 31, &fR17, C_SEC);
+      w1 = w2 = 0;  // the name gets the whole line
+    } else {
+      if (w2) txtR(t2, XR, base - 1, &fR17, C_SEC);
+      txtR(t1, XR - w2, base, &fB20, C_LBL);
+    }
     // stop name, abbreviated with a period if it does not fit
     String nm = s.name;
-    int room = 306 - w2 - w1 - 10 - (14 + bw + 8);
+    int room = XR - w2 - w1 - 10 - (14 + bw + 8);
     const lgfx::IFont *nf = tw(nm, &fR17) <= room ? &fR17 : &fR14;  // long names: smaller font first
     if (tw(nm, nf) > room) {
       while (nm.length() > 1 && tw(nm + ".", nf) > room) {
@@ -1888,29 +1913,38 @@ void binGlyph(int x, int base, uint32_t col) {  // 22 x 28 px waste bin
 void pageWaste() {
   header("Müllabfuhr");
   if (!cfg.wStreet.length()) {
-    txtC("Keine Adresse", 160, 112, &fB20, C_LBL);
-    txtC("in " + String(HOSTNAME) + ".local einrichten", 160, 142, &fR14, C_SEC);
+    txtC("Keine Adresse", XC, 112 + DY, &fB20, C_LBL);
+    txtC("in " + String(HOSTNAME) + ".local einrichten", XC, 142 + DY, &fR14, C_SEC);
     return;
   }
   if (!waste.has) return noData(waste.err);
   const uint32_t BIN_COL[WASTE_N] = {0x8E8E93, C_YELLOW, C_BLUE};
   for (int k = 0; k < WASTE_N; k++) {
-    int base = 86 + k * 50;
+    int base = PT ? 78 + k * 76 : 86 + k * 50;
     binGlyph(14, base, BIN_COL[k]);
     txt(WASTE_NAME[k], 48, base - 4, &fR17, C_LBL);
     long day = nextCollection(k);
     String t = collectionText(day);
     int w = tw(t, &fB20);
-    if (day && day - today() <= 1) {  // today / tomorrow: pill as a reminder
-      G->fillSmoothRoundRect(306 - w - 20, base - 30, w + 20, 34, 17, C_ORANGE);
-      txtR(t, 296, base - 5, &fB20, C_BG);
-    } else txtR(t, 306, base - 4, &fB20, C_LBL);
+    bool soon = day && day - today() <= 1;  // today / tomorrow: pill as a reminder
+    if (PT) {  // portrait: the date below the name
+      if (soon) { G->fillSmoothRoundRect(40, base + 4, w + 20, 34, 17, C_ORANGE); txt(t, 50, base + 29, &fB20, C_BG); }
+      else txt(t, 48, base + 30, &fB20, C_LBL);
+    } else if (soon) {
+      G->fillSmoothRoundRect(XR - w - 20, base - 30, w + 20, 34, 17, C_ORANGE);
+      txtR(t, XR - 10, base - 5, &fB20, C_BG);
+    } else txtR(t, XR, base - 4, &fB20, C_LBL);
   }
 }
 
 void labelValue(int base, const char *label, const String &value) {
+  if (tw(label, &fR14) + 12 + tw(value, &fB17) > LW) {  // too narrow (portrait): label above the value
+    txt(label, 14, base - 20, &fR14, C_SEC);
+    txt(value, 14, base, &fB17, C_LBL);
+    return;
+  }
   txt(label, 14, base, &fR14, C_SEC);
-  txtR(value, 306, base, &fB17, C_LBL);
+  txtR(value, XR, base, &fB17, C_LBL);
 }
 
 void pageNet() {
@@ -1918,26 +1952,27 @@ void pageNet() {
   if (!net.has) return noData(net.err);
   if (!net.online) {
     txt("Offline", 14, 100, &fB35, C_RED);
-    labelValue(150, "seit", net.since ? hhmm(net.since) + " Uhr" : String("?"));
+    labelValue(150 + DY, "seit", net.since ? hhmm(net.since) + " Uhr" : String("?"));
     return;
   }
   String v = net.ms >= 0 ? String(net.ms) : String("-");
   txt(v, 14, 104, &fN49, C_LBL);
   txt("ms", 14 + tw(v, &fN49) + 8, 104, &fR17, C_SEC);
   if (net.n > 1) {  // last 30 measurements (15 minutes)
-    int first = net.n > 30 ? net.n - 30 : 0, y1 = 104, hgt = 54;
+    // landscape: beside the number; portrait: a full-width chart below it
+    int first = net.n > 30 ? net.n - 30 : 0, y1 = PT ? 178 : 104, hgt = PT ? 56 : 54, step = PT ? 7 : 5;
     uint16_t hi = 30;
     for (int i = first; i < net.n; i++) hi = max(hi, net.hist[i]);
     for (int i = first; i < net.n; i++) {
-      int x = 302 - (net.n - 1 - i) * 5;
+      int x = XR - 4 - (net.n - 1 - i) * step;
       int bh = max(2, (int)net.hist[i] * hgt / hi);
-      G->fillRect(x, y1 - bh + 1, 4, bh, net.hist[i] > 80 ? C_ORANGE : C_GREEN);
+      G->fillRect(x, y1 - bh + 1, step - 1, bh, net.hist[i] > 80 ? C_ORANGE : C_GREEN);
     }
   }
   if (clockValid() && net.since) {
     time_t out = net.lastOut ? net.lastOut : net.since;
-    labelValue(150, "Letzter Ausfall", whenText(out));
-    labelValue(184, "Online seit", spanText(time(nullptr) - net.since));
+    labelValue(PT ? 224 : 150, "Letzter Ausfall", whenText(out));
+    labelValue(PT ? 270 : 184, "Online seit", spanText(time(nullptr) - net.since));
   }
 }
 
@@ -1987,11 +2022,11 @@ bool wrap(const String &text, int w, int maxLines, String *lines, int &count, co
 void pageNews(int k) {
   txt("Welt", 14, 28, &fB17, C_LBL);
   String right = String(k + 1) + "/" + NEWS_N + (k < news.n && news.time[k].length() ? "   " + news.time[k] : String(""));
-  txtR(right, 306, 28, &fR17, C_SEC);
+  txtR(right, XR, 28, &fR17, C_SEC);
   if (!news.has || k >= news.n) return noData(news.err);
   // the largest font in which the whole headline fits, extra height spread as line spacing, block centred
   static const lgfx::IFont *const FONTS[] = {&fB30, &fB25, &fB20, &fB17, &fB14};
-  const int NF = 5, TOP = 40, BOTTOM = 198;
+  const int NF = 5, TOP = 40, BOTTOM = H - 42;
   String lines[8];
   int n = 0, asc = 0, lh = 0;
   for (int f = 0; f < NF; f++) {
@@ -2001,7 +2036,7 @@ void pageNews(int k) {
     lh = fh + 4;
     int maxLines = min(8, (BOTTOM - TOP + 4) / lh);
     if (maxLines < 1) continue;
-    if (wrap(news.title[k], 292, maxLines, lines, n, FONTS[f]) || f == NF - 1) {
+    if (wrap(news.title[k], LW, maxLines, lines, n, FONTS[f]) || f == NF - 1) {
       int block = (n - 1) * lh + fh, spare = BOTTOM - TOP - block;
       if (n > 1 && spare > 0) { int add = min(spare / (n - 1), lh / 3); lh += add; spare -= add * (n - 1); }
       int y = TOP + max(0, spare / 2) + asc;
@@ -2020,10 +2055,10 @@ bool fitBlock(const String &head, const String &body, const lgfx::IFont *const *
     G->setFont(hf[f]); int hh = G->fontHeight(), hlh = hh * 4 / 5 + 1;
     G->setFont(bf[f]); int bh = G->fontHeight(), blh = bh * 4 / 5;
     int nh = 0, nb = 0;
-    bool ok = wrap(head, 292, 4, hl, nh, hf[f]);
+    bool ok = wrap(head, LW, PT ? 6 : 4, hl, nh, hf[f]);
     int used = nh * hlh, gap = body.length() ? 8 : 0;
     int maxB = min(16, (bottom - top - used - gap) / blh);
-    if (body.length()) ok = ok && maxB > 0 && wrap(body, 292, max(1, maxB), bl, nb, bf[f]);
+    if (body.length()) ok = ok && maxB > 0 && wrap(body, LW, max(1, maxB), bl, nb, bf[f]);
     if (!ok && f < nf - 1) continue;
     int total = used + (nb ? gap + nb * blh : 0);
     int y = top + max(0, (bottom - top - total) / 3);  // a little above the middle
@@ -2037,36 +2072,37 @@ bool fitBlock(const String &head, const String &body, const lgfx::IFont *const *
 
 void pageNewsDetail(int k) {  // after a tap on a headline: headline and teaser of the article
   txt("Welt", 14, 28, &fB17, C_LBL);
-  txtR(String(k + 1) + "/" + NEWS_N + (news.time[k].length() ? "   " + news.time[k] : String("")), 306, 28, &fR17, C_SEC);
+  txtR(String(k + 1) + "/" + NEWS_N + (news.time[k].length() ? "   " + news.time[k] : String("")), XR, 28, &fR17, C_SEC);
   static const lgfx::IFont *const HF[] = {&fB20, &fB17, &fB14, &fB14, &fB11};
   static const lgfx::IFont *const BF[] = {&fR17, &fR17, &fR17, &fR14, &fR11};
   String body = news.text[k].length() ? news.text[k] : String("Zu dieser Meldung gibt es keinen weiteren Text.");
-  fitBlock(news.title[k], body, HF, BF, 5, 40, 198, C_LBL, C_SEC);
+  fitBlock(news.title[k], body, HF, BF, 5, 40, H - 42, C_LBL, C_SEC);
 }
 
 // Breaking news and warnings: when the text does not fit next to the headline, a text view shows all of it in parts.
 bool brkCut = false, ninaCut = false;
 int textPart = 0;  // part of the text view being shown (detailPage == the page)
-const int TEXT_TOP = 44, TEXT_BOTTOM = 202, TEXT_MAX = 72;
+const int TEXT_TOP = 44, TEXT_MAX = 96;
+int textBottom() { return H - 38; }
 
 int textLines(const String &t, String *lines) {
   int n;
-  wrap(t, 292, TEXT_MAX, lines, n, &fR14);
+  wrap(t, LW, TEXT_MAX, lines, n, &fR14);
   return n;
 }
 int textPitch() { G->setFont(&fR14); return G->fontHeight() * 4 / 5 + 2; }
 int textParts(const String &t) {  // called often from the loop: remembers the last result
   static String lines[TEXT_MAX], lastT;
-  static int lastN = 1;
-  if (t == lastT) return lastN;
-  int per = (TEXT_BOTTOM - TEXT_TOP) / textPitch();
-  lastT = t;
+  static int lastN = 1, lastW = 0;
+  if (t == lastT && W == lastW) return lastN;
+  int per = (textBottom() - TEXT_TOP) / textPitch();
+  lastT = t; lastW = W;
   lastN = max(1, (textLines(t, lines) + per - 1) / per);
   return lastN;
 }
 void textView(const String &t, int part) {  // part 0.., "2/3" goes into the header
   static String lines[TEXT_MAX];
-  int n = textLines(t, lines), lh = textPitch(), per = (TEXT_BOTTOM - TEXT_TOP) / lh;
+  int n = textLines(t, lines), lh = textPitch(), per = (textBottom() - TEXT_TOP) / lh;
   for (int i = part * per, y = TEXT_TOP + lh * 3 / 4; i < n && i < (part + 1) * per; i++, y += lh) txt(lines[i], 14, y, &fR14, C_LBL);
 }
 // the beginning of a long text for the headline view: whole sentences up to about 150 bytes, so it stays large
@@ -2087,13 +2123,13 @@ void pageBreaking() {
   int w = tw("EILMELDUNG", &fB14) + 20;
   G->fillSmoothRoundRect(14, 10, w, 26, 7, C_RED);
   txt("EILMELDUNG", 24, 29, &fB14, C_LBL);
-  txtR(detailPage == P_BREAK ? partLabel(brk.text) : brk.time, 306, 29, &fR17, C_SEC);
-  if (!brk.active) { txtC("Keine Eilmeldung", 160, 120, &fB20, C_SEC); return; }
+  txtR(detailPage == P_BREAK ? partLabel(brk.text) : brk.time, XR, 29, &fR17, C_SEC);
+  if (!brk.active) { txtC("Keine Eilmeldung", XC, 120 + DY, &fB20, C_SEC); return; }
   static const lgfx::IFont *const HF[] = {&fB25, &fB20, &fB17, &fB14, &fB11};
   static const lgfx::IFont *const BF[] = {&fR17, &fR17, &fR14, &fR14, &fR11};
   if (detailPage == P_BREAK && brk.text.length()) { textView(brk.text, textPart); return; }
   String ld = lead(brk.text);
-  brkCut = !fitBlock(brk.title, ld, HF, BF, 5, 46, 198, C_LBL, C_SEC) || ld.length() < brk.text.length();
+  brkCut = !fitBlock(brk.title, ld, HF, BF, 5, 46, H - 42, C_LBL, C_SEC) || ld.length() < brk.text.length();
 }
 
 void pageNina() {
@@ -2103,17 +2139,39 @@ void pageNina() {
   int w = tw(badge, &fB14) + 20;
   G->fillSmoothRoundRect(14, 10, w, 26, 7, col);
   txt(badge, 24, 29, &fB14, r >= 3 ? C_LBL : C_BG);
-  if (!nina.active) { txtC("Keine Warnung", 160, 120, &fB20, C_SEC); return; }
+  if (!nina.active) { txtC("Keine Warnung", XC, 120 + DY, &fB20, C_SEC); return; }
   String right = detailPage == P_NINA ? partLabel(nina.text) : nina.time;
   if (nina.n > 1) right = "+" + String(nina.n - 1) + "   " + right;
   String src = nina.provider;
-  if (tw(src + "  " + right, &fR14) + w + 24 > 292) src = "";
-  txtR((src.length() ? src + "  " : String("")) + right, 306, 29, &fR14, C_SEC);
+  if (tw(src + "  " + right, &fR14) + w + 24 > LW) src = "";
+  txtR((src.length() ? src + "  " : String("")) + right, XR, 29, &fR14, C_SEC);
   static const lgfx::IFont *const HF[] = {&fB20, &fB17, &fB14, &fB14, &fB11};
   static const lgfx::IFont *const BF[] = {&fR17, &fR14, &fR14, &fR11, &fR11};
   if (detailPage == P_NINA && nina.text.length()) { textView(nina.text, textPart); return; }
   String ld = lead(nina.text);
-  ninaCut = !fitBlock(nina.head, ld, HF, BF, 5, 44, 200, C_LBL, C_SEC) || ld.length() < nina.text.length();
+  ninaCut = !fitBlock(nina.head, ld, HF, BF, 5, 44, H - 40, C_LBL, C_SEC) || ld.length() < nina.text.length();
+}
+
+// portrait: name and price, symbol and change, below them the intraday chart over the full width
+void listRowPortrait(const Quote &q, int k, int top) {
+  if (k % 3) G->drawFastHLine(14, top - 4, LW, C_CELL2);
+  String price = q.has ? fmtNum(q.price, 2, true) : String("");
+  int room = LW - (price.length() ? tw(price, &fB17) + 10 : 0);
+  String nm = cfg.symName[k];
+  const lgfx::IFont *nf = tw(nm, &fB17) <= room ? &fB17 : &fB14;
+  while (nm.length() > 1 && tw(nm, nf) > room) { nm.remove(nm.length() - 1); nm.trim(); }
+  txt(nm, 14, top + 16, nf, C_LBL);
+  txt(cfg.sym[k] + (q.cur.length() ? "  " + q.cur : String("")), 14, top + 34, &fR11, C_SEC);
+  if (!q.has) { txtR(q.err.length() ? q.err : String("lädt ..."), XR, top + 34, &fR14, C_SEC); return; }
+  double c = pct(q);
+  uint32_t col = c >= 0 ? C_GREEN : C_RED;
+  txtR(price, XR, top + 16, &fB17, C_LBL);
+  String ct = pctText(c);
+  int cw = tw(ct, &fR14);
+  if (c >= 0) G->fillTriangle(XR - cw - 15, top + 33, XR - cw - 5, top + 33, XR - cw - 10, top + 25, col);
+  else G->fillTriangle(XR - cw - 15, top + 25, XR - cw - 5, top + 25, XR - cw - 10, top + 33, col);
+  txtR(ct, XR, top + 34, &fR14, col);
+  sparkline(q, 14, top + 42, LW, 28, col);
 }
 
 // three shares or ETFs: name and symbol, intraday chart, price and change since yesterday
@@ -2125,8 +2183,9 @@ void pageList(int p) {
   if (!any) return noData(quotes[first].err);
   for (int k = first; k < first + 3; k++) {
     const Quote &q = quotes[k];
+    if (PT) { listRowPortrait(q, k, 42 + (k - first) * 80); continue; }
     int top = 42 + (k - first) * 54;
-    if (k > first) G->drawFastHLine(14, top - 2, 292, C_CELL2);
+    if (k > first) G->drawFastHLine(14, top - 2, LW, C_CELL2);
     String nm = cfg.symName[k];
     const int ROOM = 118;
     const lgfx::IFont *nf = tw(nm, &fB17) <= ROOM ? &fB17 : &fB14;
@@ -2152,13 +2211,13 @@ void pageJoke() {
   jokeToday(a, b);
   static const lgfx::IFont *const HF[] = {&fR20, &fR17, &fR17, &fR14, &fR11};
   static const lgfx::IFont *const BF[] = {&fB20, &fB17, &fB14, &fB14, &fB11};
-  fitBlock(a, b, HF, BF, 5, 42, 200, C_LBL, C_YELLOW);
+  fitBlock(a, b, HF, BF, 5, 42, H - 40, C_LBL, C_YELLOW);
 }
 
 void pageClock() {
   if (!clockValid()) {
-    txtC("Uhrzeit", 160, 112, &fB20, C_LBL);
-    txtC("wird geladen ...", 160, 142, &fR14, C_SEC);
+    txtC("Uhrzeit", XC, 112 + DY, &fB20, C_LBL);
+    txtC("wird geladen ...", XC, 142 + DY, &fR14, C_SEC);
     return;
   }
   time_t now = time(nullptr);
@@ -2168,14 +2227,22 @@ void pageClock() {
   strftime(hm, sizeof hm, "%H:%M", &l);
   strftime(ss, sizeof ss, "%S", &l);
   int w1 = tw(hm, &fClock), w2 = tw(ss, &fB25), x = (W - w1 - 8 - w2) / 2;
-  txt(hm, x, 112, &fClock, C_LBL);
-  txt(ss, x + w1 + 8, 112, &fB25, C_SEC);
+  if (PT) {  // portrait: the seconds below the time
+    txtC(hm, XC, 136, &fClock, C_LBL);
+    txtC(ss, XC, 176, &fB25, C_SEC);
+  } else {
+    txt(hm, x, 112, &fClock, C_LBL);
+    txt(ss, x + w1 + 8, 112, &fB25, C_SEC);
+  }
   String date = String(WDAY_LONG[l.tm_wday]) + ", " + l.tm_mday + ". " + MONTH[l.tm_mon];
   const lgfx::IFont *df = &fB20;  // "Donnerstag, 30. September" is too wide for the large font
-  if (tw(date, df) > 292) df = &fB17;
-  if (tw(date, df) > 292) df = &fB14;
-  txtC(date, 160, 156, df, C_LBL);
-  txtC(String(l.tm_year + 1900) + "  ·  Kalenderwoche " + isoWeek(l), 160, 188, &fR17, C_SEC);
+  if (tw(date, df) > LW) df = &fB17;
+  if (tw(date, df) > LW) df = &fB14;
+  if (tw(date, df) > LW) df = &fR14;
+  txtC(date, XC, PT ? 222 : 156, df, C_LBL);
+  String yr = String(l.tm_year + 1900) + "  ·  Kalenderwoche " + isoWeek(l);
+  if (tw(yr, &fR17) > LW) yr = String(l.tm_year + 1900) + "  ·  KW " + isoWeek(l);
+  txtC(yr, XC, PT ? 256 : 188, &fR17, C_SEC);
 }
 
 void pageSun() {
@@ -2186,7 +2253,7 @@ void pageSun() {
   if (!sunTimes(d, cfg.lat, cfg.lon, rise, set)) return noData("Polartag oder -nacht");
   bool tomorrow = now > set;
   if (tomorrow && !sunTimes(d + 1, cfg.lat, cfg.lon, rise, set)) return noData("Polartag oder -nacht");
-  const int cx = 160, hy = 132, rx = 120, ry = 80;
+  const int cx = XC, hy = PT ? 170 : 132, rx = PT ? 88 : 120, ry = PT ? 100 : 80;
   for (int a = 0; a <= 180; a += 5) {  // day arc, dotted
     float r = a * PI / 180;
     G->fillSmoothCircle(cx - lroundf(rx * cos(r)), hy - lroundf(ry * sin(r)), 1, C_SEC);
@@ -2201,7 +2268,7 @@ void pageSun() {
       px = x; py = y;
     }
   }
-  G->drawFastHLine(14, hy, 292, C_SEC);
+  G->drawFastHLine(14, hy, LW, C_SEC);
   if (!tomorrow && now >= rise) {
     float f = float(now - rise) / float(set - rise), r = f * PI;
     int sx = cx - lroundf(rx * cos(r)), sy = hy - lroundf(ry * sin(r));
@@ -2209,21 +2276,33 @@ void pageSun() {
     sun(sx, sy, 4.0f);
   }
   String r1 = hhmm(rise), s1 = hhmm(set);
-  G->fillTriangle(14, 166, 34, 166, 24, 154, C_ORANGE);
-  txt(r1, 42, 168, &fB25, C_LBL);
-  int ws = tw(s1, &fB25);
-  txtR(s1, 306, 168, &fB25, C_LBL);
-  G->fillTriangle(306 - ws - 28, 154, 306 - ws - 8, 154, 306 - ws - 18, 166, C_ORANGE);
+  const int ty = hy + 36;  // times below the horizon
+  G->fillTriangle(14, ty - 2, 34, ty - 2, 24, ty - 14, C_ORANGE);
+  const lgfx::IFont *tf = PT ? &fB20 : &fB25;
+  txt(r1, 42, ty, tf, C_LBL);
+  int ws = tw(s1, tf);
+  txtR(s1, XR, ty, tf, C_LBL);
+  G->fillTriangle(XR - ws - 28, ty - 14, XR - ws - 8, ty - 14, XR - ws - 18, ty - 2, C_ORANGE);
   String foot;
   if (tomorrow) foot = "Morgen " + duration(set - rise) + " Std. hell";
   else if (now < rise) foot = "Heute " + duration(set - rise) + " Std. hell";
   else foot = "Noch " + duration(set - now) + " Std. hell";
-  txtC(foot, 160, 196, &fR17, C_SEC);
+  txtC(foot, XC, hy + 64, &fR17, C_SEC);
 }
 
 void pageQr() {
   String url = "http://" + WiFi.localIP().toString() + "/";
-  const int size = 132;
+  const int size = PT ? 120 : 132;
+  if (PT) {  // portrait: the code on top, the text below
+    int qx = XC - (size + 12) / 2;
+    G->fillSmoothRoundRect(qx, 44, size + 12, size + 12, 8, C_LBL);
+    G->qrcode(url.c_str(), qx + 6, 50, size, 2);
+    txtC("Einstellungen", XC, 200, &fB14, C_LBL);
+    txtC("QR scannen oder öffnen:", XC, 222, &fR14, C_SEC);
+    txtC(String(HOSTNAME) + ".local", XC, 244, &fR14, C_LBL);
+    txtC(WiFi.localIP().toString(), XC, 264, &fR14, C_LBL);
+    return;
+  }
   G->fillSmoothRoundRect(14, 46, size + 12, size + 12, 8, C_LBL);  // light background with quiet zone
   G->qrcode(url.c_str(), 20, 52, size, 2);
   int x = 172;
@@ -2274,7 +2353,24 @@ void drawPage(int i) {
 }
 
 // ---------------- footer: page dots and the "Vorlesen" button ----------------
-const int BTN_X = 196, BTN_Y = 204, BTN_W = 116, BTN_H = 30;
+int BTN_X = 196, BTN_Y = 204;
+const int BTN_W = 116, BTN_H = 30;
+bool orientChanged = false;  // set by the web interface, applied in the loop
+
+// rotation of the panel per setting: landscape, landscape turned by 180°, portrait, portrait turned by 180°
+const uint8_t ROTATION[4] = {1, 3, 0, 2};
+void setOrientation() {
+  int rot = ROTATION[min(3, (int)cfg.orient)];
+  tft.setRotation(rot);
+  PT = rot % 2 == 0;
+  int w = PT ? 240 : 320, h = PT ? 320 : 240;
+  if (w != W || h != H || !sA.getBuffer()) {
+    W = w; H = h;
+    for (auto *s : {&sA, &sB}) { s->deleteSprite(); s->setPsram(true); s->setColorDepth(16); s->createSprite(W, H); }
+  }
+  XR = W - 14; LW = W - 28; XC = W / 2; DY = (H - 240) / 2;
+  BTN_X = W - 124; BTN_Y = H - 36;
+}
 bool pageOn(int p);
 
 void speakerGlyph(int x, int cy, uint32_t col, bool waves) {
@@ -2288,7 +2384,7 @@ void speakerGlyph(int x, int cy, uint32_t col, bool waves) {
 
 void footer(int page) {
   if (millis() < toastUntil) {
-    txt(toastText, 14, 225, &fR14, C_ORANGE);
+    txt(toastText, 14, H - 15, &fR14, C_ORANGE);
   } else {
     int n = 0;
     for (int o = 0; o < P_COUNT; o++) n += pageOn(cfg.order[o]);
@@ -2296,7 +2392,8 @@ void footer(int page) {
     for (int o = 0; o < P_COUNT; o++) {
       int p = cfg.order[o];
       if (!pageOn(p)) continue;
-      G->fillSmoothCircle(x, 219, p == page ? 4 : 3, p == page ? C_LBL : C_TER);
+      int r = step < 8 ? 2 : 3;  // many pages in portrait: smaller dots
+      G->fillSmoothCircle(x, H - 21, p == page ? r + 1 : r, p == page ? C_LBL : C_TER);
       x += step;
     }
   }
@@ -2379,7 +2476,12 @@ bool readTouch(int &x, int &y) {
   for (auto &b : d) b = Wire.read();
   if ((d[0] & 0x0F) == 0) return false;
   int rx = ((d[1] & 0x0F) << 8) | d[2], ry = ((d[3] & 0x0F) << 8) | d[4];
-  x = 319 - ry; y = rx;  // landscape (rotation 1)
+  switch (tft.getRotation() & 3) {  // the touch controller reports in the panel's own portrait coordinates
+    case 0: x = rx; y = ry; break;
+    case 1: x = 319 - ry; y = rx; break;
+    case 2: x = 239 - rx; y = 319 - ry; break;
+    default: x = ry; y = 239 - rx; break;
+  }
   return true;
 }
 
@@ -2528,7 +2630,7 @@ void sendState() {
     c["nt"] = cfg.night; c["nf"] = cfg.nightFrom; c["ne"] = cfg.nightTo; c["nb"] = cfg.nightBr; c["noff"] = cfg.nightOff;
     c["tts"] = cfg.tts; c["voice"] = cfg.voice; c["vol"] = cfg.vol; c["auto"] = cfg.autoRead; c["fb"] = cfg.fallback;
     c["sby"] = cfg.sby; c["sens"] = cfg.sens; c["cyc"] = cfg.cycles; c["thr"] = (int)lroundf(micThreshold());
-    c["alarm"] = cfg.alarm; c["alertRead"] = cfg.alertRead; c["rate"] = cfg.rate; c["alarmVol"] = cfg.alarmVol;
+    c["alarm"] = cfg.alarm; c["alertRead"] = cfg.alertRead; c["rate"] = cfg.rate; c["alarmVol"] = cfg.alarmVol; c["orient"] = cfg.orient;
     for (int k = 0; k < LIST_N; k++) { c["qs"][k]["s"] = cfg.sym[k]; c["qs"][k]["n"] = cfg.symName[k]; }
     c["ninaArs"] = cfg.ninaArs; c["ninaName"] = cfg.ninaName; c["ninaAlarm"] = cfg.ninaAlarm; c["ninaDwd"] = cfg.ninaDwd;
     JsonArray vs = c["voices"].to<JsonArray>();
@@ -2598,6 +2700,7 @@ void handleConfig() {
     if (server.hasArg("cyc")) cfg.cycles = constrain(server.arg("cyc").toInt(), 1, 10);
     if (server.hasArg("alarm")) cfg.alarm = server.arg("alarm") == "1";
     if (server.hasArg("alertRead")) cfg.alertRead = server.arg("alertRead") == "1";
+    if (server.hasArg("orient")) { cfg.orient = constrain(server.arg("orient").toInt(), 0, 3); orientChanged = true; }
     if (server.hasArg("alarmVol")) cfg.alarmVol = constrain(server.arg("alarmVol").toInt(), 0, 2);
     if (server.hasArg("rate")) cfg.rate = constrain(server.arg("rate").toInt(), 100, 150);
     if (server.hasArg("qs")) {  // [{"n":"SAP","s":"SAP.DE"}, ...]
@@ -2693,8 +2796,8 @@ void otaScreen(const char *title, const String &line, int pct) {
   txt(title, 14, 60, &fB25, C_LBL);
   txt(line, 14, 110, &fR17, C_SEC);
   if (pct >= 0) {
-    cur->fillSmoothRoundRect(14, 140, 292, 16, 8, C_CELL2);
-    if (pct > 0) cur->fillSmoothRoundRect(14, 140, max(16, pct * 292 / 100), 16, 8, C_BLUE);
+    cur->fillSmoothRoundRect(14, 140, LW, 16, 8, C_CELL2);
+    if (pct > 0) cur->fillSmoothRoundRect(14, 140, max(16, pct * LW / 100), 16, 8, C_BLUE);
   }
   cur->pushSprite(0, 0);
 }
@@ -2792,9 +2895,8 @@ void setup() {
   mtx = xSemaphoreCreateRecursiveMutex();
   rgbLedWrite(LED_PIN, 0, 0, 0);
   tft.init();
-  tft.setRotation(1);
-  for (auto *s : {&sA, &sB}) { s->setPsram(true); s->setColorDepth(16); s->createSprite(W, H); }
   loadConfig();
+  setOrientation();
   applyBrightness(true);
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   pinMode(TP_RST, OUTPUT); digitalWrite(TP_RST, LOW); delay(10); digitalWrite(TP_RST, HIGH);
@@ -2817,12 +2919,13 @@ void setup() {
     txt("WLAN einrichten", 14, 34, &fB20, C_LBL);
     cur->fillSmoothRoundRect(14, 50, 132, 132, 8, C_LBL);
     cur->qrcode((String("WIFI:S:") + AP_NAME + ";T:nopass;;").c_str(), 20, 56, 120, 2);
-    txt("1. QR scannen oder", 160, 70, &fR14, C_SEC);
-    txt("mit dem WLAN", 160, 92, &fR14, C_SEC);
-    txt(AP_NAME, 160, 114, &fB14, C_LBL);
-    txt("verbinden", 160, 136, &fR14, C_SEC);
-    txt("2. 192.168.4.1", 160, 168, &fR14, C_SEC);
-    txt("öffnen", 176, 190, &fR14, C_SEC);
+    int tx = PT ? 14 : 160, ty = PT ? 130 : 0;  // portrait: the text below the code
+    txt("1. QR scannen oder", tx, 70 + ty, &fR14, C_SEC);
+    txt("mit dem WLAN", tx, 92 + ty, &fR14, C_SEC);
+    txt(AP_NAME, tx, 114 + ty, &fB14, C_LBL);
+    txt("verbinden", tx, 136 + ty, &fR14, C_SEC);
+    txt("2. 192.168.4.1", tx, 168 + ty, &fR14, C_SEC);
+    txt("öffnen", tx + 16, 190 + ty, &fR14, C_SEC);
     cur->pushSprite(0, 0);
   });
   if (!wm.autoConnect(AP_NAME)) ESP.restart();
@@ -2976,6 +3079,12 @@ void loop() {
   ArduinoOTA.handle();
   memCheck();
   server.handleClient();
+  if (orientChanged) {  // new orientation from the web interface: redraw at once
+    orientChanged = false;
+    setOrientation();
+    tft.fillScreen(C_BG);
+    if (curPage >= 0) { renderFrame(cur, curPage); cur->pushSprite(0, 0); }
+  }
 
   static unsigned long shownAt = 0, lastDraw = 0;
   static int dragDir = 0;     // neighbour rendered into nxt: +1 next, -1 previous

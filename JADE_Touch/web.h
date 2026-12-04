@@ -29,7 +29,7 @@ h1{font:700 34px/41px -apple-system,BlinkMacSystemFont,"SF Pro Display","Helveti
 h2{font-size:13px;line-height:18px;font-weight:400;letter-spacing:-.08px;color:var(--sec);margin:30px 16px 7px}
 .foot{font-size:13px;line-height:18px;letter-spacing:-.08px;color:var(--sec);margin:7px 16px 0}
 .device{background:#000;border-radius:22px;padding:18px;box-shadow:0 0 0 1px rgba(255,255,255,.06) inset,0 12px 32px rgba(0,0,0,.18)}
-.device{padding:12px}.device img{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:4px;background:#000}
+.device{padding:12px}.device img{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:4px;background:#000;margin:0 auto}.device.pt img{width:62%;aspect-ratio:3/4}
 .caption{display:flex;justify-content:space-between;margin:9px 16px 0;font-size:13px;line-height:18px;color:var(--sec)}
 .live::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:6px;vertical-align:1px}
 .live.off::before{background:var(--ter)}
@@ -115,8 +115,9 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 <div class="group" id="pages"></div>
 <p class="foot">Das Display zeigt die eingeschalteten Seiten in dieser Reihenfolge. Wischen auf dem Display blättert vor und zurück. Daneben wählst du, wie lange die Seite stehen bleibt (2 bis 10 Sekunden). Tippen auf eine Nachricht zeigt mehr dazu; diese Seite bleibt so lange stehen, wie man im Schnitt zum Lesen braucht. Zum Umsortieren eine Seite am Griff ≡ ziehen.</p>
 
-<h2>Helligkeit</h2>
+<h2>Anzeige</h2>
 <div class="group">
+  <label class="row"><span class="t">Ausrichtung</span><select class="f" id="orient"><option value="0">Querformat</option><option value="1">Querformat, gedreht</option><option value="2">Hochformat</option><option value="3">Hochformat, gedreht</option></select></label>
   <div class="row slider">
     <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v1M12 20v1M3 12h1M20 12h1M5.6 5.6l.7.7M17.7 17.7l.7.7M5.6 18.4l.7-.7M17.7 6.3l.7-.7"/></g></svg>
     <input id="br" type="range" min="0" max="255" aria-label="Helligkeit">
@@ -316,6 +317,7 @@ function render(){
   setVal('#place',st.cfg.place);setVal('#router',st.cfg.router);
   setVal('#lat',st.cfg.lat.replace('.',','));setVal('#lon',st.cfg.lon.replace('.',','));
   if(document.activeElement!==$('#br')){$('#br').value=st.cfg.br;paintRange()}
+  setVal('#orient',st.cfg.orient);$('.device').classList.toggle('pt',st.cfg.orient>=2);
   $('#ssid').textContent=st.sys.ssid;$('#rssi').textContent=signal(st.sys.rssi);$('#ip').textContent=st.sys.ip;
   $('#up').textContent=uptime(st.sys.up);$('#heap').textContent=(st.sys.heap/1024).toFixed(1).replace('.',',')+' KB';
   $('#net').textContent=st.sys.ip;
@@ -512,6 +514,7 @@ $('#auto').onchange=()=>save({auto:$('#auto').checked?1:0},$('#auto').checked?'A
 async function speakReq(o,msg){try{const r=await fetch('/api/speak',{method:'POST',body:new URLSearchParams(o)});if(!r.ok)throw 0;toast(msg);setTimeout(load,600)}catch(e){toast('Display nicht erreichbar')}}
 $('#try').onclick=()=>speakReq({text:'Hallo, ich bin JADE. So klinge ich, wenn ich dir eine Seite vorlese.'},'Probe wird abgespielt');
 $('#readNow').onclick=()=>speakReq({},'Vorlesen');
+$('#orient').onchange=()=>{$('.device').classList.toggle('pt',$('#orient').value>=2);save({orient:$('#orient').value},'Ausrichtung: '+$('#orient').selectedOptions[0].text)};
 $('#br').onchange=()=>save({br:$('#br').value},'Helligkeit gespeichert');
 $('#nb').oninput=paintRange;
 $('#dt').onchange=()=>save({dt:$('#dt').value.trim()},'Logo gespeichert');
