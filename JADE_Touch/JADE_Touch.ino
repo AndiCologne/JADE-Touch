@@ -309,6 +309,7 @@ WasteData waste;
 NetData net;
 NewsData news;
 BreakData brk;
+uint32_t memBlockMin = UINT32_MAX;  // smallest "largest free block" since the start (for /api/state)
 NinaData nina;
 volatile bool ninaAlert = false;
 unsigned long ninaTestAt = 0;  // a new NINA warning has arrived: show it, sound the siren
@@ -2536,7 +2537,9 @@ void sendState() {
   JsonObject s = d["sys"].to<JsonObject>();
   s["ver"] = FW_VERSION; s["ota"] = strlen(OTA_PASSWORD) > 0; s["night"] = isNight();
   s["ip"] = WiFi.localIP().toString(); s["gw"] = WiFi.gatewayIP().toString(); s["rssi"] = WiFi.RSSI();
-  s["heap"] = ESP.getFreeHeap(); s["up"] = millis() / 1000; s["ssid"] = WiFi.SSID(); s["host"] = HOSTNAME; s["speaking"] = ttsState;
+  s["heap"] = ESP.getFreeHeap(); s["heapMin"] = ESP.getMinFreeHeap(); s["heapBlock"] = ESP.getMaxAllocHeap();
+  s["heapBlockMin"] = memBlockMin == UINT32_MAX ? ESP.getMaxAllocHeap() : memBlockMin;
+  s["psram"] = ESP.getFreePsram(); s["reset"] = (int)esp_reset_reason(); s["up"] = millis() / 1000; s["ssid"] = WiFi.SSID(); s["host"] = HOSTNAME; s["speaking"] = ttsState;
   s["asleep"] = asleep;
   String out;
   serializeJson(d, out);
@@ -2934,8 +2937,44 @@ void setAutoRead(bool on) {
   toast(on ? "Automatisch vorlesen: ein" : "Automatisch vorlesen: aus");
 }
 
+// ---- memory care: the free heap drops for a few seconds during every HTTPS download (about 45 KB for TLS) and then
+// recovers. Over days the heap can still fragment until no block is large enough for a TLS connection. Checked every
+// minute: if the largest free block stays too small for 10 minutes, JADE Touch restarts (only when nothing is being
+// spoken or announced). As prevention it also restarts at 4:00 in the morning after 3 days of uptime.
+const uint32_t MEM_MIN_BLOCK = 40000, MEM_MIN_FREE = 60000;
+int memLow = 0;                 // minutes in a row with too little memory
+
+bool memBusy() {  // a restart now would interrupt something
+  bool alert;
+  { Lock l; alert = (brk.active && !brk.test) || (nina.active && !nina.test); }
+  return ttsState || alertPending >= 0 || (long)(millis() - brkHoldUntil) < 0 || (alert && !isNight());
+}
+
+void memRestart(const char *why) {
+  Serial.printf("Neustart (%s): frei %u, größter Block %u\n", why, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  Serial.flush();
+  delay(100);
+  ESP.restart();
+}
+
+void memCheck() {
+  static unsigned long last = 0;
+  if (millis() - last < 60000) return;
+  last = millis();
+  uint32_t freeH = ESP.getFreeHeap(), block = ESP.getMaxAllocHeap();
+  memBlockMin = min(memBlockMin, block);
+  memLow = (block < MEM_MIN_BLOCK || freeH < MEM_MIN_FREE) ? memLow + 1 : 0;
+  if (memLow >= 10 && !memBusy()) memRestart("zu wenig Speicher");
+  time_t t = time(nullptr);
+  struct tm l;
+  localtime_r(&t, &l);
+  if (l.tm_year > 124 && l.tm_hour == 4 && l.tm_min < 10 && millis() > 3UL * 86400000UL && !memBusy())
+    memRestart("vorbeugend nach 3 Tagen");
+}
+
 void loop() {
   ArduinoOTA.handle();
+  memCheck();
   server.handleClient();
 
   static unsigned long shownAt = 0, lastDraw = 0;
