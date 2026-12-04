@@ -2467,6 +2467,7 @@ void applyBrightness(bool force) {
 }
 
 // ---------------- touch ----------------
+int touchRaw[4] = {-1, -1, -1, -1};  // last raw and mapped touch point, for /api/state (checking the orientation)
 bool readTouch(int &x, int &y) {
   Wire.beginTransmission(TP_ADDR);
   Wire.write(0x02);
@@ -2476,12 +2477,14 @@ bool readTouch(int &x, int &y) {
   for (auto &b : d) b = Wire.read();
   if ((d[0] & 0x0F) == 0) return false;
   int rx = ((d[1] & 0x0F) << 8) | d[2], ry = ((d[3] & 0x0F) << 8) | d[4];
-  switch (tft.getRotation() & 3) {  // the touch controller reports in the panel's own portrait coordinates
-    case 0: x = rx; y = ry; break;
+  touchRaw[0] = rx; touchRaw[1] = ry;
+  switch (tft.getRotation() & 3) {  // raw values of the touch controller, converted per display rotation
+    case 0: x = 239 - rx; y = 319 - ry; break;  // measured: a tap at the bottom right gives raw 57/21
     case 1: x = 319 - ry; y = rx; break;
-    case 2: x = 239 - rx; y = 319 - ry; break;
+    case 2: x = rx; y = ry; break;              // measured: a tap at the bottom right gives raw 187/298
     default: x = ry; y = 239 - rx; break;
   }
+  touchRaw[2] = x; touchRaw[3] = y;
   return true;
 }
 
@@ -2641,6 +2644,7 @@ void sendState() {
   s["ip"] = WiFi.localIP().toString(); s["gw"] = WiFi.gatewayIP().toString(); s["rssi"] = WiFi.RSSI();
   s["heap"] = ESP.getFreeHeap(); s["heapMin"] = ESP.getMinFreeHeap(); s["heapBlock"] = ESP.getMaxAllocHeap();
   s["heapBlockMin"] = memBlockMin == UINT32_MAX ? ESP.getMaxAllocHeap() : memBlockMin;
+  { JsonArray t = s["touch"].to<JsonArray>(); for (int v : touchRaw) t.add(v); s["rot"] = tft.getRotation(); }
   s["psram"] = ESP.getFreePsram(); s["reset"] = (int)esp_reset_reason(); s["up"] = millis() / 1000; s["ssid"] = WiFi.SSID(); s["host"] = HOSTNAME; s["speaking"] = ttsState;
   s["asleep"] = asleep;
   String out;
