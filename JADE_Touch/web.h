@@ -36,7 +36,7 @@ h2{font-size:13px;line-height:18px;font-weight:400;letter-spacing:-.08px;color:v
 .group{background:var(--cell);border-radius:10px;overflow:hidden}
 .row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 16px;position:relative;width:100%;
 background:none;border:0;color:inherit;font:inherit;letter-spacing:inherit;text-align:left}
-.row+.row::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:.5px solid var(--sep)}
+.row+.row::before,#ninaHits+.row::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:.5px solid var(--sep)}
 .t{flex:1;min-width:0}
 .t small{display:block;font-size:13px;line-height:18px;letter-spacing:-.08px;color:var(--sec);margin-top:1px;
 overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -145,27 +145,25 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
     <input id="vol" type="range" min="0" max="100" aria-label="Lautstärke">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
   </div>
+  <label class="row"><span class="t">Sprechtempo</span><select class="f" id="rate"><option value="100">Normal</option><option value="115">Etwas schneller</option><option value="130">Schneller</option><option value="145">Sehr schnell</option></select></label>
   <button class="row link" id="try">Probehören</button>
   <button class="row link" id="readNow">Aktuelle Seite vorlesen</button>
 </div>
 <p class="foot">Die Taste „Vorlesen“ unten rechts auf dem Display liest die gezeigte Seite vor. Während die Stimme spricht, heißt sie „Stumm“ und beendet die Ansage (und das automatische Vorlesen). Lange drücken schaltet das automatische Vorlesen ein oder aus. Gesprochen wird mit der Stimme von Google Translate: Der vorzulesende Text geht dafür an Google, ohne Konto oder Schlüssel.</p>
 
-<h2>Eilmeldungen</h2>
+<h2>Eilmeldungen und Warnungen</h2>
 <div class="group">
-  <label class="row"><span class="t">Warnton<small>Anschwellender Doppelton, nachts still</small></span><input type="checkbox" class="sw" id="alarm"></label>
-  <button class="row link" id="brkTest">Eilmeldung testen</button>
-</div>
-<p class="foot">Die Seite „Eilmeldung“ erscheint nur, wenn die tagesschau eine Eilmeldung herausgibt (geprüft alle 2 Minuten). Dann unterbricht JADE Touch die Anzeige, weckt das Display aus dem Standby, spielt den Warnton und zeigt die Meldung mindestens eine Minute lang. Danach bleibt sie in der Seitenfolge, bis die tagesschau sie zurücknimmt. Ist „Seiten automatisch vorlesen“ an, wird sie nach dem Ton vorgelesen. Der Test zeigt eine Probemeldung für drei Minuten.</p>
-
-<h2>Warnungen (NINA)</h2>
-<div class="group">
+  <label class="row"><span class="t">Warnton bei Eilmeldungen<small>tagesschau, nachts still</small></span><input type="checkbox" class="sw" id="alarm"></label>
+  <label class="row"><span class="t">Sirene bei Warnungen<small>NINA, nachts nur bei großer Gefahr</small></span><input type="checkbox" class="sw" id="ninaAlarm"></label>
+  <label class="row"><span class="t">Lautstärke<small>Warnton und Sirene</small></span><select class="f" id="alarmVol"><option value="0">Leise</option><option value="1">Mittel</option><option value="2">Laut</option></select></label>
+  <label class="row"><span class="t">Meldung vorlesen<small>Nach dem Ton, nachts nicht</small></span><input type="checkbox" class="sw" id="alertRead"></label>
   <label class="row"><span class="t" style="flex:none">Region</span><input class="f" id="ninaQ" placeholder="Ort oder PLZ" autocomplete="off" enterkeyhint="search"></label>
   <div id="ninaHits"></div>
-  <label class="row"><span class="t">Sirene<small>Bei neuen Warnungen, nachts nur bei großer Gefahr</small></span><input type="checkbox" class="sw" id="ninaAlarm"></label>
   <label class="row"><span class="t">Unwetter des DWD<small>Nur Unwetter und extremes Unwetter</small></span><input type="checkbox" class="sw" id="ninaDwd"></label>
+  <button class="row link" id="brkTest">Eilmeldung testen</button>
   <button class="row link" id="ninaTest">Warnung testen</button>
 </div>
-<p class="foot">Die Seite „Warnung (NINA)“ erscheint nur, wenn für deinen Kreis oder deine kreisfreie Stadt eine Warnung vorliegt, wie in der Warn-App NINA des Bundesamts für Bevölkerungsschutz: Katastrophenschutz (MoWaS, KATWARN, BIWAPP), Polizei und Hochwasserzentralen, auf Wunsch auch Unwetter. Geprüft wird alle 2 Minuten. Bei einer neuen Warnung unterbricht JADE Touch die Anzeige, weckt das Display und heult wie eine Feuerwehrsirene. Entwarnungen lassen die Seite verschwinden. Zum Ändern der Region Ort oder Postleitzahl eintippen und den Kreis antippen.</p>
+<p class="foot">Eilmeldungen der tagesschau und amtliche Warnungen für deine Region (NINA: Katastrophenschutz, Polizei, Hochwasser) werden alle 2 Minuten geprüft. Bei einer neuen Meldung unterbricht JADE Touch die Anzeige, weckt das Display und spielt den Ton. Die Seite erscheint nur, solange die Meldung gilt. Region: Ort oder Postleitzahl eintippen und den Kreis antippen. Die Tests zeigen eine Probe für drei Minuten.</p>
 
 <h2>Aktien</h2>
 <div class="group" id="qsA"></div>
@@ -334,6 +332,9 @@ function render(){
   if(document.activeElement!==$('#vol')){$('#vol').value=c.vol;paintRange()}
   if(document.activeElement!==$('#sby'))$('#sby').checked=c.sby;
   if(document.activeElement!==$('#alarm'))$('#alarm').checked=c.alarm;
+  if(document.activeElement!==$('#alertRead'))$('#alertRead').checked=c.alertRead;
+  setVal('#alarmVol',c.alarmVol);
+  {const r=$('#rate');if(document.activeElement!==r){if(![...r.options].some(o=>o.value==c.rate))r.add(new Option(c.rate+' %',c.rate));r.value=c.rate}}
   if(document.activeElement!==$('#ninaAlarm'))$('#ninaAlarm').checked=c.ninaAlarm;
   if(document.activeElement!==$('#ninaDwd'))$('#ninaDwd').checked=c.ninaDwd;
   if(!ninaEdit)setVal('#ninaQ',c.ninaName);
@@ -490,6 +491,9 @@ async function save(o,msg){
 $('#br').oninput=paintRange;
 $('#vol').oninput=paintRange;
 $('#alarm').onchange=()=>save({alarm:$('#alarm').checked?1:0},$('#alarm').checked?'Warnton ein':'Warnton aus');
+$('#alarmVol').onchange=()=>save({alarmVol:$('#alarmVol').value},'Lautstärke Warnton: '+$('#alarmVol').selectedOptions[0].text);
+$('#rate').onchange=()=>save({rate:$('#rate').value},'Sprechtempo gespeichert');
+$('#alertRead').onchange=()=>save({alertRead:$('#alertRead').checked?1:0},$('#alertRead').checked?'Meldungen werden vorgelesen':'Meldungen nicht vorlesen');
 $('#brkTest').onclick=async()=>{try{const r=await fetch('/api/breaking',{method:'POST'});toast(r.status==409?'Seite „Eilmeldung“ ist ausgeschaltet':r.ok?'Probe-Eilmeldung gesendet':'Fehler');setTimeout(load,800)}catch(e){toast('Display nicht erreichbar')}};
 $('#sby').onchange=()=>save({sby:$('#sby').checked?1:0},$('#sby').checked?'Standby ein':'Standby aus');
 $('#cyc').onchange=()=>save({cyc:$('#cyc').value},'Durchläufe gespeichert');

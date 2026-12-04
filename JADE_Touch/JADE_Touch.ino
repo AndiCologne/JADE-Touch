@@ -159,12 +159,15 @@ struct Config {
   String tts = "";                   // JADE speech service, e.g. http://raspberrypi.local:8765
   String voice = "de-DE-TanjaNeural";
   uint8_t vol = 70;                  // 0..100
+  uint8_t rate = 115;                // speech tempo of the Google voice in percent, 100..150
   bool autoRead = false;             // read every page aloud when it appears
   bool fallback = true;              // Google voice from the internet when the speech service is unreachable
   bool sby = true;                   // standby: display off after the pages were shown cfg.cycles times
   uint8_t sens = 7;                  // microphone wake-up sensitivity 0 (off, touch only) .. 10
   uint8_t cycles = 1;                // runs through all pages before standby, 1..10
   bool alarm = true;                 // rising warning tone for breaking news (never at night)
+  bool alertRead = true;             // read breaking news and NINA warnings aloud after the tone
+  uint8_t alarmVol = 1;              // loudness of warning tone and siren: 0 quiet, 1 medium, 2 loud
   String sym[LIST_N], symName[LIST_N];  // shares (0..2) and ETFs (3..5)
   String ninaArs = "053150000000";   // official regional key of the district (Köln)
   String ninaName = "Köln";
@@ -261,6 +264,9 @@ void loadConfig() {
   cfg.sens = min(10, (int)(d["sens"] | (int)cfg.sens));
   cfg.cycles = constrain((int)(d["cycles"] | (int)cfg.cycles), 1, 10);
   cfg.alarm = d["alarm"] | cfg.alarm;
+  cfg.alertRead = d["alertRead"] | cfg.alertRead;
+  cfg.alarmVol = min(2, (int)(d["alarmVol"] | (int)cfg.alarmVol));
+  cfg.rate = constrain((int)(d["rate"] | (int)cfg.rate), 100, 150);
   for (int i = 0; i < LIST_N && i < (int)d["qs"].size(); i++) {
     String sy = d["qs"][i]["s"] | "";
     if (sy.length()) { cfg.sym[i] = sy; cfg.symName[i] = d["qs"][i]["n"] | sy.c_str(); }
@@ -284,7 +290,7 @@ void saveConfig() {
   d["depTitle"] = cfg.depTitle;
   d["wStreet"] = cfg.wStreet; d["wNo"] = cfg.wNo; d["wAdd"] = cfg.wAdd; d["wLabel"] = cfg.wLabel;
   d["tts"] = cfg.tts; d["voice"] = cfg.voice; d["vol"] = cfg.vol; d["autoRead"] = cfg.autoRead; d["fallback"] = cfg.fallback;
-  d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm;
+  d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm; d["alertRead"] = cfg.alertRead; d["rate"] = cfg.rate; d["alarmVol"] = cfg.alarmVol;
   for (int i = 0; i < LIST_N; i++) { d["qs"][i]["s"] = cfg.sym[i]; d["qs"][i]["n"] = cfg.symName[i]; }
   d["ninaArs"] = cfg.ninaArs; d["ninaName"] = cfg.ninaName; d["ninaAlarm"] = cfg.ninaAlarm; d["ninaDwd"] = cfg.ninaDwd;
   String s;
@@ -484,6 +490,40 @@ bool fetchBreakingDetails(String &id, String &title, String &text, String &tm) {
   return false;
 }
 
+// The breaking news entry links its own small details file (about 3 KB): title, time, first sentence and the text paragraphs.
+bool fetchBreakingFromDetails(const String &url, String &title, String &text, String &tm) {
+  if (!url.startsWith("https://www.tagesschau.de/")) return false;
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.useHTTP10(true);
+  h.setTimeout(10000);
+  h.setUserAgent("JADE/2 (+https://github.com/AndiCologne/JADE)");
+  if (!h.begin(c, url)) return false;
+  if (h.GET() != 200) { h.end(); return false; }
+  JsonDocument filter;
+  for (const char *k : {"title", "date", "firstSentence"}) filter[k] = true;
+  filter["content"][0]["type"] = true; filter["content"][0]["value"] = true;
+  JsonDocument d;
+  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(filter));
+  h.end();
+  if (e) return false;
+  title = firstStr(d.as<JsonVariantConst>(), {"title"});
+  String dt = firstStr(d.as<JsonVariantConst>(), {"date"});
+  tm = dt.length() >= 16 ? dt.substring(11, 16) : "";
+  text = "";
+  for (JsonObjectConst o : d["content"].as<JsonArrayConst>()) {
+    if (strcmp(o["type"] | "", "text")) continue;
+    String t = stripHtml(o["value"] | "");
+    t.trim();
+    if (!t.length()) continue;
+    if (text.length() + t.length() > 1500) break;
+    text += (text.length() ? " " : "") + t;
+  }
+  if (!text.length()) text = firstStr(d.as<JsonVariantConst>(), {"firstSentence"});
+  return title.length() > 0;
+}
+
 bool fetchBreaking() {
   static String lastKey;  // the raw list, so the homepage is only read once per breaking news item
   WiFiClientSecure c;
@@ -513,21 +553,27 @@ bool fetchBreaking() {
   serializeJson(list, key);
   if (key == lastKey) { Lock l; brk.has = true; brk.okMs = millis(); brk.err = ""; return true; }
   JsonVariantConst first = list[0];
-  String id, title, text, tm;
+  String id, title, text, tm, details;
   if (first.is<const char *>()) id = first.as<const char *>();
   else {
-    id = firstStr(first, {"sophoraId", "id", "externalId", "shareURL", "url"});
+    // the id stays the same whether the text could be loaded or not, so a later retry does not sound the tone again
+    id = firstStr(first, {"externalId", "sophoraId", "id", "shareURL", "url"});
+    details = firstStr(first, {"details"});
     title = firstStr(first, {"title", "headline", "topline", "text"});
     text = firstStr(first, {"firstSentence", "shorttext", "teaser", "description"});
     String dt = firstStr(first, {"date", "timestamp", "time"});
     if (dt.length() >= 16) tm = dt.substring(11, 16);
   }
-  String hid, ht, hx, htm;
-  if (fetchBreakingDetails(hid, ht, hx, htm)) { title = ht; text = hx; tm = htm; if (hid.length()) id = hid; }
-  if (!title.length()) { title = "Eilmeldung"; text = "Mehr auf tagesschau.de"; }
-  if (!id.length()) id = title;
+  String ht, hx, htm, hid;
+  if (fetchBreakingFromDetails(details, ht, hx, htm) || fetchBreakingDetails(hid, ht, hx, htm)) {
+    title = ht; text = hx;
+    if (htm.length()) tm = htm;
+  }
+  bool complete = title.length() > 0;
+  if (!complete) { title = "Eilmeldung"; text = "Der Text wird geladen ..."; }
+  if (!id.length()) id = details.length() ? details : title;
   typographyToLatin1(title); typographyToLatin1(text);
-  lastKey = key;
+  if (complete) lastKey = key;  // otherwise try again at the next check (in 2 minutes)
   Preferences pr;  // remember which item was announced, so a restart does not sound the tone again
   pr.begin("jade", false);
   bool isNew = pr.getString("brk", "") != id;
@@ -1153,11 +1199,15 @@ void toast(const String &t) { toastText = t; toastUntil = millis() + 3000; redra
 
 volatile int ttsAlert = 0;  // play a warning before the text: 1 rising tone (breaking news), 2 siren (NINA)
 
+// loudness of the warning tone and the siren, independent of the speech volume: quiet, medium, loud
+const uint8_t ALARM_LEVEL[3] = {25, 45, 75};
+int alarmLevel() { return ALARM_LEVEL[min(2, (int)cfg.alarmVol)]; }
+
 // Rising two-tone warning (880 / 660 Hz, 0.3 s each), swelling from quiet to the set volume within 4 seconds; red LED flashes along.
 void playAlert() {
   const int SR = EXAMPLE_SAMPLE_RATE, BLK = 512;
   const float NOTE = 0.3f, TOTAL = 16 * NOTE;
-  int vol = max(40, (int)cfg.vol);  // a warning must be audible even with quiet speech
+  int vol = alarmLevel();
   float peak = 25000.0f * vol * vol / 10000.0f;
   int16_t out[BLK];
   double ph = 0;
@@ -1184,33 +1234,39 @@ void playAlert() {
   digitalWrite(AMP_EN, HIGH);
 }
 
-// Siren like the motor siren on a fire station roof: a howling two-tone chord that winds up, swells down and up twice
-// and winds down again (10 s); the red LED flashes along.
+// Siren like a US police car: "wail" (slow rise and fall, 2 cycles), "yelp" (fast sweeps), then wail again; the sharp,
+// horn-like sound comes from a soft-clipped sine. The LED flashes red and blue like a light bar. About 10 s.
 void playSiren() {
   const int SR = EXAMPLE_SAMPLE_RATE, BLK = 512;
-  const float TOTAL = 10.0f, UP = 2.5f, DOWN = 8.0f;
-  int vol = max(50, (int)cfg.vol);  // a warning must be audible even with quiet speech
-  float peak = 24000.0f * vol * vol / 10000.0f;
+  const float TOTAL = 10.0f, WAIL1 = 5.0f, YELP = 8.4f;
+  int vol = alarmLevel();
+  float peak = 20000.0f * vol * vol / 10000.0f;
   int16_t out[BLK];
-  double p1 = 0, p2 = 0;
-  float a = 0;
+  double ph = 0;
   digitalWrite(AMP_EN, LOW);
   size_t total = (size_t)(TOTAL * SR);
+  auto wail = [](float t) {  // 2.5 s per cycle: up in 1 s, down in 1.5 s, 600..1350 Hz
+    float c = fmodf(t, 2.5f);
+    float x = c < 1.0f ? sinf(c / 1.0f * PI / 2) : cosf((c - 1.0f) / 1.5f * PI / 2);
+    return 600.0f + 750.0f * x;
+  };
   for (size_t i = 0; i < total && !ttsStop; i += BLK) {
     for (int j = 0; j < BLK; j++) {
       float t = (float)(i + j) / SR, f;
-      if (t < UP) f = 170 + 280 * (1 - expf(-1.6f * t)) / (1 - expf(-1.6f * UP));       // rotor winds up
-      else if (t < DOWN) f = 450 - 100 * (0.5f - 0.5f * cosf((t - UP) / ((DOWN - UP) / 2) * 2 * PI));  // howls down and up twice
-      else f = 450 - 290 * (t - DOWN) / (TOTAL - DOWN);                                 // winds down
-      a = min(1.0f, t / 0.5f) * (t > DOWN ? 1 - (t - DOWN) / (TOTAL - DOWN) : 1.0f) * (0.45f + 0.55f * (f - 160) / 290);
-      p1 += 2 * PI * f / SR; p2 += 2 * PI * f * 1.26 / SR;  // the two hole rows of the rotor: about a major third apart
-      if (p1 > 2 * PI) p1 -= 2 * PI;
-      if (p2 > 2 * PI) p2 -= 2 * PI;
-      float v = (sinf(p1) + 0.35f * sinf(2 * p1) + 0.15f * sinf(3 * p1)) * 0.55f + (sinf(p2) + 0.3f * sinf(2 * p2)) * 0.45f;
-      out[j] = i + j < total ? (int16_t)(v / 1.4f * peak * a) : 0;
+      if (t < WAIL1) f = wail(t);
+      else if (t < YELP) { float c = fmodf(t - WAIL1, 0.3f) / 0.3f; f = 700.0f + 750.0f * (c < 0.5f ? c * 2 : 2 - c * 2); }  // yelp, 0.3 s
+      else f = wail(t - YELP + 1.0f);  // starts at the top of a wail and winds down
+      float env = min(1.0f, t / 0.05f) * min(1.0f, (TOTAL - t) / 0.4f);
+      ph += 2 * PI * f / SR;
+      if (ph > 2 * PI) ph -= 2 * PI;
+      float v = tanhf(2.2f * sinf(ph)) / tanhf(2.2f);  // horn-like: between sine and square
+      out[j] = i + j < total ? (int16_t)(v * peak * env) : 0;
     }
-    bool on = (i / (SR / 4)) % 2 == 0;  // flashes four times a second
-    rgbLedWrite(LED_PIN, on ? (int)(40 + a * 180) : 0, 0, 0);
+    int phase = (i / (SR / 8)) % 4;  // red, red, blue, blue at 8 flashes a second
+    float t0 = (float)i / SR, env = min(1.0f, (TOTAL - t0) / 0.4f);
+    int lv = (int)(220 * env);
+    if (phase == 0 || phase == 1) rgbLedWrite(LED_PIN, phase == 0 ? lv : 0, 0, 0);
+    else rgbLedWrite(LED_PIN, 0, 0, phase == 2 ? lv : 0);
     i2s.write((uint8_t *)out, sizeof out);
   }
   rgbLedWrite(LED_PIN, 0, 0, 0);
@@ -1363,13 +1419,62 @@ bool mp3Sample(Mp3Src &m, int16_t &s) {  // next decoded sample at the MP3 sampl
   return true;
 }
 
-size_t mp3Source(int16_t *dst, size_t max, void *ctx) {  // resampled linearly to 44.1 kHz
+// ---- speech tempo: WSOLA (waveform similarity overlap-add). Frames of 512 samples (21 ms at 24 kHz) are read at
+// speed x 256 sample steps but written at 256 sample steps with a Hann window. Each frame starts where it continues the
+// previous one best (cross-correlation within +-128 samples), so the voice gets faster without getting higher.
+bool stFill(Mp3Src &m, long upto) {  // makes the samples up to (not including) the absolute index upto available
+  while (m.stStart + m.stLen < upto) {
+    if (m.stLen >= Mp3Src::ST_BUF) return false;
+    int16_t v = 0;
+    if (m.stEnd < 0 && !mp3Sample(m, v)) { m.stEnd = m.stStart + m.stLen; v = 0; }
+    m.stBuf[m.stLen++] = v;  // after the end: silence
+  }
+  return true;
+}
+
+bool stretchSample(Mp3Src &m, int16_t &out) {
+  if (m.speed < 1.01f) return mp3Sample(m, out);
+  const int HS = Mp3Src::ST_HS, N = Mp3Src::ST_N, TOL = Mp3Src::ST_TOL;
+  static float hann[N];
+  if (hann[1] == 0) for (int i = 0; i < N; i++) hann[i] = 0.5f - 0.5f * cosf(2 * PI * i / N);
+  while (m.stOutPos >= m.stOutN) {
+    if (m.stEnd >= 0 && (long)m.stAna >= m.stEnd + HS) return false;
+    long ana = lround(m.stAna);
+    if (!stFill(m, max(ana + TOL + N, m.stPrev + HS + N))) return false;
+    if (ttsStop) return false;
+    const int16_t *b = m.stBuf - m.stStart;  // b[absolute index]
+    long pos = ana;
+    if (m.stPrev >= 0) {
+      long t0 = m.stPrev + HS;  // where the previous frame would naturally continue
+      int64_t best = INT64_MIN;
+      for (long p = max(m.stStart, ana - TOL); p <= ana + TOL; p++) {
+        int64_t c = 0;
+        for (int i = 0; i < HS; i += 2) c += (int32_t)b[t0 + i] * b[p + i];
+        if (c > best) { best = c; pos = p; }
+      }
+    }
+    for (int i = 0; i < N; i++) m.stOla[i] += b[pos + i] * hann[i];
+    for (int i = 0; i < HS; i++) m.stOut[i] = (int16_t)constrain(lroundf(m.stOla[i]), -32768L, 32767L);
+    memmove(m.stOla, m.stOla + HS, (N - HS) * sizeof(float));
+    memset(m.stOla + (N - HS), 0, HS * sizeof(float));
+    m.stOutN = HS; m.stOutPos = 0;
+    m.stPrev = pos;
+    m.stAna += HS * m.speed;
+    long keep = min(lround(m.stAna) - TOL, m.stPrev + HS);  // what the next step still needs
+    int drop = (int)(keep - m.stStart);
+    if (drop > 1024) { memmove(m.stBuf, m.stBuf + drop, (m.stLen - drop) * sizeof(int16_t)); m.stLen -= drop; m.stStart += drop; }
+  }
+  out = m.stOut[m.stOutPos++];
+  return true;
+}
+
+size_t mp3Source(int16_t *dst, size_t max, void *ctx) {  // tempo, then resampled linearly to 44.1 kHz
   Mp3Src &m = *(Mp3Src *)ctx;
   size_t n = 0;
   while (n < max) {
     while (m.frac >= 1.0f) {
       m.a = m.b;
-      if (!mp3Sample(m, m.b)) return n;
+      if (!stretchSample(m, m.b)) return n;
       m.frac -= 1.0f;
     }
     dst[n++] = m.a + (int16_t)((m.b - m.a) * m.frac);
@@ -1389,6 +1494,7 @@ String speakFallback(const String &text) {
   String err;
   if (fbReady && !ttsStop) {
     Mp3Src *m = new (std::nothrow) Mp3Src;
+    if (m) m->speed = cfg.rate / 100.0f;
     if (m && (m->dec = MP3InitDecoder())) {
       ttsState = 2;
       redrawNow = true;
@@ -1905,9 +2011,9 @@ void pageNews(int k) {
 }
 
 // headline (bold) and text (regular) in the largest font pair that fits between top and bottom
-void fitBlock(const String &head, const String &body, const lgfx::IFont *const *hf, const lgfx::IFont *const *bf, int nf, int top, int bottom,
+bool fitBlock(const String &head, const String &body, const lgfx::IFont *const *hf, const lgfx::IFont *const *bf, int nf, int top, int bottom,
               uint32_t headCol, uint32_t bodyCol) {
-  String hl[6], bl[12];
+  String hl[6], bl[16];
   for (int f = 0; f < nf; f++) {
     // u8g2 fonts report the full glyph box (accents, descenders): 80 % of it is a comfortable line pitch
     G->setFont(hf[f]); int hh = G->fontHeight(), hlh = hh * 4 / 5 + 1;
@@ -1915,7 +2021,7 @@ void fitBlock(const String &head, const String &body, const lgfx::IFont *const *
     int nh = 0, nb = 0;
     bool ok = wrap(head, 292, 4, hl, nh, hf[f]);
     int used = nh * hlh, gap = body.length() ? 8 : 0;
-    int maxB = min(12, (bottom - top - used - gap) / blh);
+    int maxB = min(16, (bottom - top - used - gap) / blh);
     if (body.length()) ok = ok && maxB > 0 && wrap(body, 292, max(1, maxB), bl, nb, bf[f]);
     if (!ok && f < nf - 1) continue;
     int total = used + (nb ? gap + nb * blh : 0);
@@ -1923,8 +2029,9 @@ void fitBlock(const String &head, const String &body, const lgfx::IFont *const *
     for (int i = 0; i < nh; i++) txt(hl[i], 14, y + hlh * 3 / 4 + i * hlh, hf[f], headCol);
     y += used + gap;
     for (int i = 0; i < nb; i++) txt(bl[i], 14, y + blh * 3 / 4 + i * blh, bf[f], bodyCol);
-    return;
+    return ok;  // false: the text was cut
   }
+  return false;
 }
 
 void pageNewsDetail(int k) {  // after a tap on a headline: headline and teaser of the article
@@ -1936,15 +2043,56 @@ void pageNewsDetail(int k) {  // after a tap on a headline: headline and teaser 
   fitBlock(news.title[k], body, HF, BF, 5, 40, 198, C_LBL, C_SEC);
 }
 
+// Breaking news and warnings: when the text does not fit next to the headline, a text view shows all of it in parts.
+bool brkCut = false, ninaCut = false;
+int textPart = 0;  // part of the text view being shown (detailPage == the page)
+const int TEXT_TOP = 44, TEXT_BOTTOM = 202, TEXT_MAX = 72;
+
+int textLines(const String &t, String *lines) {
+  int n;
+  wrap(t, 292, TEXT_MAX, lines, n, &fR14);
+  return n;
+}
+int textPitch() { G->setFont(&fR14); return G->fontHeight() * 4 / 5 + 2; }
+int textParts(const String &t) {  // called often from the loop: remembers the last result
+  static String lines[TEXT_MAX], lastT;
+  static int lastN = 1;
+  if (t == lastT) return lastN;
+  int per = (TEXT_BOTTOM - TEXT_TOP) / textPitch();
+  lastT = t;
+  lastN = max(1, (textLines(t, lines) + per - 1) / per);
+  return lastN;
+}
+void textView(const String &t, int part) {  // part 0.., "2/3" goes into the header
+  static String lines[TEXT_MAX];
+  int n = textLines(t, lines), lh = textPitch(), per = (TEXT_BOTTOM - TEXT_TOP) / lh;
+  for (int i = part * per, y = TEXT_TOP + lh * 3 / 4; i < n && i < (part + 1) * per; i++, y += lh) txt(lines[i], 14, y, &fR14, C_LBL);
+}
+// the beginning of a long text for the headline view: whole sentences up to about 150 bytes, so it stays large
+String lead(const String &t) {
+  const int MAX = 150;
+  if (t.length() <= MAX) return t;
+  int cut = -1;
+  for (int i = 30; i < MAX && i < (int)t.length() - 1; i++)
+    if ((t[i] == '.' || t[i] == '!' || t[i] == '?') && t[i + 1] == ' ') cut = i + 1;
+  if (cut > 0) return t.substring(0, cut);
+  int sp = t.lastIndexOf(' ', MAX - 10);
+  return t.substring(0, sp > 0 ? sp : MAX - 10) + " ...";
+}
+
+String partLabel(const String &t) { int n = textParts(t); return n > 1 ? String(textPart + 1) + "/" + n : String(""); }
+
 void pageBreaking() {
   int w = tw("EILMELDUNG", &fB14) + 20;
   G->fillSmoothRoundRect(14, 10, w, 26, 7, C_RED);
   txt("EILMELDUNG", 24, 29, &fB14, C_LBL);
-  txtR(brk.time, 306, 29, &fR17, C_SEC);
+  txtR(detailPage == P_BREAK ? partLabel(brk.text) : brk.time, 306, 29, &fR17, C_SEC);
   if (!brk.active) { txtC("Keine Eilmeldung", 160, 120, &fB20, C_SEC); return; }
   static const lgfx::IFont *const HF[] = {&fB25, &fB20, &fB17, &fB14, &fB11};
   static const lgfx::IFont *const BF[] = {&fR17, &fR17, &fR14, &fR14, &fR11};
-  fitBlock(brk.title, brk.text, HF, BF, 5, 46, 198, C_LBL, C_SEC);
+  if (detailPage == P_BREAK && brk.text.length()) { textView(brk.text, textPart); return; }
+  String ld = lead(brk.text);
+  brkCut = !fitBlock(brk.title, ld, HF, BF, 5, 46, 198, C_LBL, C_SEC) || ld.length() < brk.text.length();
 }
 
 void pageNina() {
@@ -1955,14 +2103,16 @@ void pageNina() {
   G->fillSmoothRoundRect(14, 10, w, 26, 7, col);
   txt(badge, 24, 29, &fB14, r >= 3 ? C_LBL : C_BG);
   if (!nina.active) { txtC("Keine Warnung", 160, 120, &fB20, C_SEC); return; }
-  String right = nina.time;
+  String right = detailPage == P_NINA ? partLabel(nina.text) : nina.time;
   if (nina.n > 1) right = "+" + String(nina.n - 1) + "   " + right;
   String src = nina.provider;
   if (tw(src + "  " + right, &fR14) + w + 24 > 292) src = "";
   txtR((src.length() ? src + "  " : String("")) + right, 306, 29, &fR14, C_SEC);
   static const lgfx::IFont *const HF[] = {&fB20, &fB17, &fB14, &fB14, &fB11};
   static const lgfx::IFont *const BF[] = {&fR17, &fR14, &fR14, &fR11, &fR11};
-  fitBlock(nina.head, nina.text, HF, BF, 5, 44, 200, C_LBL, C_SEC);
+  if (detailPage == P_NINA && nina.text.length()) { textView(nina.text, textPart); return; }
+  String ld = lead(nina.text);
+  ninaCut = !fitBlock(nina.head, ld, HF, BF, 5, 44, 200, C_LBL, C_SEC) || ld.length() < nina.text.length();
 }
 
 // three shares or ETFs: name and symbol, intraday chart, price and change since yesterday
@@ -2377,7 +2527,7 @@ void sendState() {
     c["nt"] = cfg.night; c["nf"] = cfg.nightFrom; c["ne"] = cfg.nightTo; c["nb"] = cfg.nightBr; c["noff"] = cfg.nightOff;
     c["tts"] = cfg.tts; c["voice"] = cfg.voice; c["vol"] = cfg.vol; c["auto"] = cfg.autoRead; c["fb"] = cfg.fallback;
     c["sby"] = cfg.sby; c["sens"] = cfg.sens; c["cyc"] = cfg.cycles; c["thr"] = (int)lroundf(micThreshold());
-    c["alarm"] = cfg.alarm;
+    c["alarm"] = cfg.alarm; c["alertRead"] = cfg.alertRead; c["rate"] = cfg.rate; c["alarmVol"] = cfg.alarmVol;
     for (int k = 0; k < LIST_N; k++) { c["qs"][k]["s"] = cfg.sym[k]; c["qs"][k]["n"] = cfg.symName[k]; }
     c["ninaArs"] = cfg.ninaArs; c["ninaName"] = cfg.ninaName; c["ninaAlarm"] = cfg.ninaAlarm; c["ninaDwd"] = cfg.ninaDwd;
     JsonArray vs = c["voices"].to<JsonArray>();
@@ -2444,6 +2594,9 @@ void handleConfig() {
     if (server.hasArg("sens")) cfg.sens = constrain(server.arg("sens").toInt(), 0, 10);
     if (server.hasArg("cyc")) cfg.cycles = constrain(server.arg("cyc").toInt(), 1, 10);
     if (server.hasArg("alarm")) cfg.alarm = server.arg("alarm") == "1";
+    if (server.hasArg("alertRead")) cfg.alertRead = server.arg("alertRead") == "1";
+    if (server.hasArg("alarmVol")) cfg.alarmVol = constrain(server.arg("alarmVol").toInt(), 0, 2);
+    if (server.hasArg("rate")) cfg.rate = constrain(server.arg("rate").toInt(), 100, 150);
     if (server.hasArg("qs")) {  // [{"n":"SAP","s":"SAP.DE"}, ...]
       JsonDocument q;
       if (!deserializeJson(q, server.arg("qs")) && q.is<JsonArray>())
@@ -2490,15 +2643,15 @@ void handleConfig() {
   sendState();
 }
 
-void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (&more=1: news detail view)
+void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (&more=1: news detail or text view, &part=n)
   size_t len = 0;
   LGFX_Sprite *src = cur;
   int p = server.hasArg("p") ? pageByKey(server.arg("p")) : -1;
   if (p >= 0) {
-    int keep = detailPage;
-    if (server.hasArg("more")) detailPage = p;
+    int keep = detailPage, keepPart = textPart;
+    if (server.hasArg("more")) { detailPage = p; textPart = max(0, (int)server.arg("part").toInt() - 1); }  // &part=2: second text part
     renderFrame(nxt, p);
-    detailPage = keep;
+    detailPage = keep; textPart = keepPart;
     src = nxt;
   }
   void *png = src->createPng(&len, 0, 0, W, H);
@@ -2648,7 +2801,12 @@ void setup() {
   WiFi.setHostname(HOSTNAME);
   WiFiManager wm;
   wm.setHostname(HOSTNAME);
-  wm.setConnectTimeout(20);
+  // after an update the router sometimes needs a while to accept the board again: several attempts, and the setup
+  // hotspot gives up after 3 minutes (restart, try again) instead of waiting forever
+  wm.setConnectTimeout(30);
+  wm.setConnectRetries(3);
+  wm.setConfigPortalTimeout(180);
+  wm.setWiFiAutoReconnect(true);
   wm.setAPCallback([](WiFiManager *) {
     Serial.println("Setup-Hotspot aktiv: " + String(AP_NAME));
     G = cur;
@@ -2675,13 +2833,15 @@ void setup() {
   server.on("/api/config", HTTP_POST, handleConfig);
   server.on("/api/speak", HTTP_POST, handleSpeak);
   server.on("/screen", HTTP_GET, handleScreen);
-  server.on("/api/breaking", HTTP_POST, [] {  // test: show a sample breaking news item with the warning tone
+  server.on("/api/breaking", HTTP_POST, [] {  // test: show a sample breaking news item with the warning tone (optional title=, text=)
     if (!cfg.pages[P_BREAK]) { server.send(409, "text/plain", "page off"); return; }
     {
       Lock l;
       brk.id = "test"; brk.time = clockValid() ? hhmm(time(nullptr)) : String("");
-      brk.title = "Probe: So sieht eine Eilmeldung auf JADE Touch aus";
-      brk.text = "Echte Eilmeldungen kommen von tagesschau.de. Diese Testmeldung verschwindet nach drei Minuten.";
+      brk.title = server.hasArg("title") ? server.arg("title").substring(0, 200) : String("Probe: So sieht eine Eilmeldung auf JADE Touch aus");
+      brk.text = server.hasArg("text") ? server.arg("text").substring(0, 1500)
+                                       : String("Echte Eilmeldungen kommen von tagesschau.de. Diese Testmeldung verschwindet nach drei Minuten.");
+      typographyToLatin1(brk.title); typographyToLatin1(brk.text);
       brk.active = true; brk.test = true; brk.since = millis();
     }
     brkAlert = true;
@@ -2731,11 +2891,22 @@ unsigned long pageMs(int p) {  // how long a page stays
     for (unsigned i = 0; i < t.length(); i++) if (t[i] == ' ') words++;
     return constrain(words * 60000UL / 180 + 2000, 6000UL, 45000UL);
   }
+  if (p == P_BREAK || p == P_NINA) {  // as long as it takes to read, at least the set time
+    String t = p == P_BREAK ? brk.title + " " + brk.text : nina.head + " " + nina.text;
+    int words = 1;
+    for (unsigned i = 0; i < t.length(); i++) if (t[i] == ' ') words++;
+    unsigned long parts = (p == P_BREAK && brkCut) || (p == P_NINA && ninaCut) ? textParts(p == P_BREAK ? brk.text : nina.text) + 1 : 1;
+    return max(max(cfg.secs[p] * 1000UL, parts * 6000UL), constrain(words * 60000UL / 180 + 2000, 6000UL, 60000UL));
+  }
   return cfg.secs[p] * 1000UL;
 }
 
+bool textManual = false;     // the text view of breaking news / a warning was changed by a tap: no more automatic switching
+unsigned long textStart = 0;
+
 void pageShown(int p) {  // called whenever a new page appears
   if (p != detailPage) detailPage = -1;
+  textManual = false; textStart = millis();
   if (cfg.autoRead && !isNight() && canSpeak()) pendingRead = p;
 }
 
@@ -2829,6 +3000,16 @@ void loop() {
       } else speak(speechText(curPage));
       shownAt = millis();
       redrawNow = true;
+    } else if (abs(dx) < 15 && abs(dy) < 15 && (curPage == P_BREAK || curPage == P_NINA)) {
+      // tap on breaking news or a warning: headline view <-> whole text (speech goes on)
+      // tap: headline -> text part 1 -> part 2 ... -> headline
+      int parts = textParts(curPage == P_BREAK ? brk.text : nina.text);
+      if (detailPage != curPage) { detailPage = curPage; textPart = 0; }
+      else if (++textPart >= parts) detailPage = -1;
+      textManual = true;
+      renderFrame(cur, curPage);
+      cur->pushSprite(0, 0);
+      lastDraw = millis();
     } else if (abs(dx) < 15 && abs(dy) < 15 && curPage >= P_NEWS1 && curPage <= P_NEWS3 && curPage - P_NEWS1 < news.n) {
       // tap on a headline: more about it (tap again: back to the headline)
       stopSpeech();
@@ -2852,6 +3033,7 @@ void loop() {
       stopSpeech();
       pendingRead = -1;
       detailPage = -1;
+      textManual = false; textStart = millis();
       if (asleep) { asleep = false; rgbLedWrite(LED_PIN, 0, 0, 0); }
       cyclesLeft = cfg.cycles;
       wakeUntil = millis() + BREAK_HOLD;  // full brightness at night, too
@@ -2870,7 +3052,7 @@ void loop() {
     bool night = isNight();
     // breaking news is quiet at night; the siren sounds at night only for severe and extreme dangers
     bool tone = pg == P_NINA ? cfg.ninaAlarm && (!night || sevRank(nina.sev) >= 3) : cfg.alarm && !night;
-    bool readIt = cfg.autoRead && canSpeak() && (!night || (pg == P_NINA && tone));
+    bool readIt = (cfg.autoRead || cfg.alertRead) && canSpeak() && (!night || (pg == P_NINA && tone));
     if (tone) alertAndSpeak(readIt ? speechText(pg) : String(""), pg == P_NINA ? 2 : 1);
     else if (readIt) speak(speechText(pg));
   }
@@ -2913,6 +3095,16 @@ void loop() {
     pageShown(curPage);
     shownAt = lastDraw = millis();
     return;
+  }
+
+  // breaking news or a warning with more text than fits: after half the display time show the whole text
+  // the display time is shared by the headline view and the text parts
+  if (!textManual && ((curPage == P_BREAK && brkCut) || (curPage == P_NINA && ninaCut))) {
+    int parts = textParts(curPage == P_BREAK ? brk.text : nina.text);
+    unsigned long seg = max(6000UL, pageMs(curPage) / (parts + 1));
+    int want = min(parts, (int)((millis() - textStart) / seg));  // 0 = headline view
+    int now = detailPage == curPage ? textPart + 1 : 0;
+    if (want != now) { detailPage = want ? curPage : -1; textPart = max(0, want - 1); redrawNow = true; }
   }
 
   if (pendingRead >= 0 && !ttsState) {  // automatic reading of the page just shown

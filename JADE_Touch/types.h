@@ -55,4 +55,14 @@ struct Mp3Src {
   int pcmN = 0, pcmPos = 0, rate = 24000, ch = 1;
   float frac = 1.0f;        // position between the samples a and b
   int16_t a = 0, b = 0;
+  // speech tempo (WSOLA): faster speech at the same pitch
+  float speed = 1.0f;
+  static const int ST_HS = 256, ST_N = 512, ST_TOL = 128, ST_BUF = 4096;
+  int16_t stBuf[ST_BUF];    // decoded samples, stBuf[0] = absolute sample stStart
+  long stStart = 0, stEnd = -1, stPrev = -1;  // stEnd: end of the speech (once known)
+  int stLen = 0;
+  double stAna = 0;         // ideal read position
+  float stOla[ST_N] = {};
+  int16_t stOut[ST_HS];
+  int stOutN = 0, stOutPos = 0;
 };
