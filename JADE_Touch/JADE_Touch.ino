@@ -2353,8 +2353,9 @@ void drawPage(int i) {
 }
 
 // ---------------- footer: page dots and the "Vorlesen" button ----------------
-int BTN_X = 196, BTN_Y = 204;
-const int BTN_W = 116, BTN_H = 30;
+int BTN_X = 196, BTN_Y = 204, BTN_W = 116;
+const int BTN_H = 30, BTN_TX = 42;  // BTN_TX: where the label starts, right of the speaker
+int FOOT_Y = 200;                   // the footer (dots, button) stays in place while the page slides
 bool orientChanged = false;  // set by the web interface, applied in the loop
 
 // rotation of the panel per setting: landscape, landscape turned by 180°, portrait, portrait turned by 180°
@@ -2369,7 +2370,11 @@ void setOrientation() {
     for (auto *s : {&sA, &sB}) { s->deleteSprite(); s->setPsram(true); s->setColorDepth(16); s->createSprite(W, H); }
   }
   XR = W - 14; LW = W - 28; XC = W / 2; DY = (H - 240) / 2;
-  BTN_X = W - 124; BTN_Y = H - 36;
+  // the button is as wide as its longest label needs
+  tft.setFont(&fR14);
+  int lw = max(tft.textWidth("Vorlesen"), max(tft.textWidth("Stumm"), tft.textWidth("Lädt ...")));
+  BTN_W = BTN_TX + lw + 14;
+  BTN_X = W - 8 - BTN_W; BTN_Y = H - 36; FOOT_Y = BTN_Y - 2;
 }
 bool pageOn(int p);
 
@@ -2404,7 +2409,7 @@ void footer(int page) {
     G->drawWideLine(BTN_X + 29, BTN_Y + 10, BTN_X + 37, BTN_Y + 20, 1.2f, C_LBL);
     G->drawWideLine(BTN_X + 37, BTN_Y + 10, BTN_X + 29, BTN_Y + 20, 1.2f, C_LBL);
   } else speakerGlyph(BTN_X + 14, BTN_Y + 15, !st && cfg.autoRead ? C_BLUE : C_LBL, !st && cfg.autoRead);  // blue waves: automatic reading on
-  txt(st == 2 ? "Stumm" : st == 1 ? "Lädt ..." : "Vorlesen", BTN_X + 44, BTN_Y + 21, &fR14, C_LBL);
+  txt(st == 2 ? "Stumm" : st == 1 ? "Lädt ..." : "Vorlesen", BTN_X + BTN_TX, BTN_Y + 21, &fR14, C_LBL);
 }
 
 void renderFrame(LGFX_Sprite *s, int page) {
@@ -2426,10 +2431,22 @@ void message(const char *l1, const char *l2 = "", const char *l3 = "", const cha
 }
 
 // composite of the shown page and the neighbour: off = how far the shown page moved (negative = left)
+// only the page area moves, the footer below FOOT_Y stays where it is
 void composite(int off) {
   tft.startWrite();
+  tft.setClipRect(0, 0, W, FOOT_Y);
   cur->pushSprite(off, 0);
   if (off) nxt->pushSprite(off < 0 ? off + W : off - W, 0);
+  tft.clearClipRect();
+  tft.endWrite();
+}
+
+// after a page change: the footer of the new page (dots, button)
+void pushFooter() {
+  tft.startWrite();
+  tft.setClipRect(0, FOOT_Y, W, H - FOOT_Y);
+  cur->pushSprite(0, 0);
+  tft.clearClipRect();
   tft.endWrite();
 }
 
@@ -3135,6 +3152,7 @@ void loop() {
         animate(dx, dx < 0 ? -W : W);
         std::swap(cur, nxt);
         curPage = stepPage(curPage, dragDir);
+        pushFooter();
         pageShown(curPage);
       } else animate(dx, 0);  // snap back
       shownAt = lastDraw = millis();
@@ -3242,7 +3260,7 @@ void loop() {
       cyclesLeft--;
     }
     if (curPage < 0 || nx == curPage) { renderFrame(cur, nx); cur->pushSprite(0, 0); }
-    else { renderFrame(nxt, nx); dragDir = 1; animate(0, -W); std::swap(cur, nxt); }
+    else { renderFrame(nxt, nx); dragDir = 1; animate(0, -W); std::swap(cur, nxt); pushFooter(); }
     curPage = nx;
     pageShown(curPage);
     shownAt = lastDraw = millis();
