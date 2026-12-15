@@ -89,6 +89,11 @@ color:var(--ter);cursor:grab;touch-action:none;-webkit-user-select:none;user-sel
 @media (prefers-color-scheme:dark){#pages .row.lift{background:#2c2c2e}}
 #pages.drag .grip{cursor:grabbing}
 .hide{display:none}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:4px;margin:8px 0 0}
+.thumbs div{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--fill2)}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs div.cur{outline:3px solid var(--blue);outline-offset:-3px}
+.thumbs .del{position:absolute;top:4px;right:4px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .meter{position:relative;flex:none;width:42%;height:6px;border-radius:3px;background:var(--fill);overflow:visible}
 .meter i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--green);transition:width .15s}
 .meter i.hot{background:var(--blue)}
@@ -117,13 +122,21 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 
 <h2>Anzeige</h2>
 <div class="group">
-  <label class="row"><span class="t">Ausrichtung</span><select class="f" id="orient"><option value="0">Querformat</option><option value="1">Querformat, gedreht</option><option value="2">Hochformat</option><option value="3">Hochformat, gedreht</option></select></label>
+  <label class="row"><span class="t">Ausrichtung</span><select class="f" id="orient"><option value="0">Querformat</option><option value="1">Querformat, gedreht</option><option value="2">Hochformat, USB-C oben</option><option value="3">Hochformat, USB-C unten</option></select></label>
   <div class="row slider">
     <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v1M12 20v1M3 12h1M20 12h1M5.6 5.6l.7.7M17.7 17.7l.7.7M5.6 18.4l.7-.7M17.7 6.3l.7-.7"/></g></svg>
     <input id="br" type="range" min="0" max="255" aria-label="Helligkeit">
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></g></svg>
   </div>
 </div>
+
+<h2>Bilderrahmen</h2>
+<div class="group">
+  <div class="row"><span class="t">Speicherkarte<small id="sdInfo">…</small></span><span class="v" id="phN"></span></div>
+  <label class="row link" id="uplRow" style="cursor:pointer">Fotos hinzufügen<input type="file" id="upl" accept="image/*" multiple hidden></label>
+</div>
+<div class="thumbs" id="thumbs"></div>
+<p class="foot">Die Seite „Bilderrahmen“ zeigt die Fotos aus dem Ordner „Photos“ der Speicherkarte nacheinander, bei jedem Durchlauf das nächste; Antippen auf dem Display blättert weiter. Beim Hinzufügen verkleinert das Handy die Fotos auf 640 Pixel, bevor sie übertragen werden. Das blau umrandete Foto kommt als Nächstes.</p>
 
 <h2>Standby</h2>
 <div class="group">
@@ -537,6 +550,49 @@ $('#wifi').onclick=async()=>{
   try{await fetch('/wifi',{method:'POST'})}catch(e){}
   toast('Display startet neu');
 };
+
+// ---- picture frame: photos on the SD card
+let phSig='';
+async function loadPhotos(){
+  try{
+    const d=await (await fetch('/api/photos',{cache:'no-store'})).json();
+    $('#sdInfo').textContent=d.sd;$('#sdInfo').classList.toggle('err',!d.ok);
+    $('#phN').textContent=d.ok?d.files.length+' Fotos':'';
+    $('#uplRow').classList.toggle('hide',!d.ok);
+    const sig=d.files.join(',')+'|'+d.cur;if(sig===phSig)return;phSig=sig;
+    const g=$('#thumbs');g.innerHTML='';
+    d.files.forEach((f,i)=>{
+      const c=document.createElement('div');if(i===d.cur)c.className='cur';
+      const im=document.createElement('img');im.loading='lazy';im.alt=f;im.src='/photo?f='+encodeURIComponent(f);
+      const x=document.createElement('button');x.className='del';x.textContent='×';x.setAttribute('aria-label',f+' löschen');
+      x.onclick=async()=>{if(!confirm(f+' von der Karte löschen?'))return;
+        try{const r=await fetch('/api/photo/del',{method:'POST',body:new URLSearchParams({f})});toast(r.ok?f+' gelöscht':'Löschen nicht möglich')}catch(e){toast('Display nicht erreichbar')}
+        phSig='';loadPhotos()};
+      c.append(im,x);g.append(c)});
+  }catch(e){}
+}
+// shrink in the browser: at most 640 px, turned upright, baseline JPEG (HEIC from the iPhone arrives as JPEG)
+async function shrink(file){
+  let src,w,h;
+  try{src=await createImageBitmap(file,{imageOrientation:'from-image'});w=src.width;h=src.height}
+  catch(e){src=new Image();src.src=URL.createObjectURL(file);await src.decode();w=src.naturalWidth;h=src.naturalHeight}
+  const s=Math.min(1,640/Math.max(w,h)),c=document.createElement('canvas');
+  c.width=Math.round(w*s);c.height=Math.round(h*s);
+  const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,c.width,c.height);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(),'image/jpeg',0.85));
+}
+$('#upl').onchange=async()=>{
+  const fs=[...$('#upl').files];let ok=0,err='';
+  for(let i=0;i<fs.length;i++){
+    toast('Foto '+(i+1)+' von '+fs.length+' …');
+    try{const fd=new FormData();fd.append('f',await shrink(fs[i]),'foto.jpg');
+      const r=await fetch('/api/photo',{method:'POST',body:fd});if(r.ok)ok++;else err=await r.text()}
+    catch(e){err='Foto nicht lesbar'}
+  }
+  $('#upl').value='';phSig='';loadPhotos();
+  toast(ok===fs.length?(ok===1?'Foto hinzugefügt':ok+' Fotos hinzugefügt'):ok+' von '+fs.length+' hinzugefügt'+(err?': '+err:''));
+};
+loadPhotos();setInterval(loadPhotos,10000);
 
 // live preview: PNG of the page currently shown
 let lastUrl='';

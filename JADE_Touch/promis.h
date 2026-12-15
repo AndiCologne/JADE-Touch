@@ -1,0 +1,11 @@
+#pragma once
+// TEMPORARY STUB (only 15 December) - replaced by tools/promis.py
+const char *const PROMIS[] PROGMEM = {
+  "1980|Annalena Baerbock|deutsche Politikerin (Bündnis 90/Die Grünen), MdB, Bundesministerin a. D.|9/90/2024-05-27_Event%2C_Konferenz%2C_re-publica_STP_5327_by_Stepro_%28cropped%29.jpg/250px-2024-05-27_Event%2C_Konferenz%2C_re-publica_STP_5327_by_Stepro_%28cropped%29.jpg",
+  "1949|Don Johnson|US-amerikanischer Schauspieler und Sänger|b/b9/Don_Johnson_TIFF_2019.jpg/250px-Don_Johnson_TIFF_2019.jpg",
+  "1997|Lina Larissa Strahl|deutsche Singer-Songwriterin und Schauspielerin|b/b6/MJK_33849_Lina_Larissa_Strahl_%28Medienboard-Party_2019%29.jpg/250px-MJK_33849_Lina_Larissa_Strahl_%28Medienboard-Party_2019%29.jpg",
+  "1979|Adam Brody|US-amerikanischer Schauspieler|7/7f/Adam_Brody_-_Everyone_Is_Lying_to_You_for_Money.jpg/250px-Adam_Brody_-_Everyone_Is_Lying_to_You_for_Money.jpg",
+  "1964|Denis Scheck|deutscher Literaturkritiker, Übersetzer und Moderator|7/76/Maischberger_-_2025-04-30-8771.jpg/250px-Maischberger_-_2025-04-30-8771.jpg",
+};
+const int PROMI_N = 5;
+const uint16_t PROMI_DAY[367] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};

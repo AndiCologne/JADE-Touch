@@ -3,7 +3,8 @@
 // Same pages as JADE on the ESP8266: DSL line speed (FRITZ!Box UPnP), internet latency and last outage, current
 // weather, 3-day forecast, rain countdown (Open-Meteo), sun, public transport departures (Transitous / MOTIS),
 // waste collection dates (AWB Köln), world news (tagesschau), QR code to the settings page, three shares and
-// three ETFs (Yahoo Finance), joke of the day, NINA warnings, clock. New: swipe between pages, "Vorlesen" button reads the page aloud
+// three ETFs (Yahoo Finance), joke of the day, quote of the day, celebrity birthdays with photo, Tic-Tac-Toe against JADE,
+// NINA warnings, clock. New: swipe between pages, "Vorlesen" button reads the page aloud
 // (Google Translate voice, optionally a neural voice from the JADE speech service on the local network, see README).
 // Web settings at http://jade-touch.local (iOS Settings style). WLAN setup via hotspot "JADE-Touch-Setup".
 // Firmware updates over WLAN with ArduinoOTA (password in secrets.h).
@@ -18,6 +19,9 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <Wire.h>
+#include <SD_MMC.h>
+#include <vector>
+#include <algorithm>
 #include <ESP_I2S.h>
 #include <LovyanGFX.hpp>
 #include <U8g2lib.h>  // font data only
@@ -26,6 +30,9 @@
 #include "types.h"
 #include "web.h"
 #include "jokes.h"
+#include "quotes.h"
+#include "promis.h"
+#include "tunes.h"
 #if __has_include("secrets.h")
 #include "secrets.h"  // not in git: #define OTA_PASSWORD "..."
 #endif
@@ -51,6 +58,12 @@
 #define I2S_DIN  6   // microphone (ES8311 ADC)
 #define AMP_EN   1   // LOW = amplifier on
 #define LED_PIN  42
+#define SD_CLK   38  // microSD slot, SD_MMC bus with 4 data lines
+#define SD_CMD   40
+#define SD_D0    39
+#define SD_D1    41
+#define SD_D2    48
+#define SD_D3    47
 
 class LGFX : public lgfx::LGFX_Device {
   lgfx::Panel_ILI9341 panel;
@@ -88,9 +101,10 @@ struct Lock { Lock() { xSemaphoreTakeRecursive(mtx, portMAX_DELAY); } ~Lock() { 
 int W = 320, H = 240;
 int XR = 306, LW = 292, XC = 160, DY = 0;  // right text edge, line width, centre, extra height in portrait / 2
 bool PT = false;                            // portrait
+extern int FOOT_Y;                          // top of the footer (dots, button), see setOrientation
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.2";
+const char *FW_VERSION = "1.3";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -109,14 +123,15 @@ const int MAX_STOPS = 3;
 
 // New pages go at the end of the enum so saved keys stay valid; the display order is cfg.order.
 enum { P_DSL, P_NET, P_NOW, P_DAYS, P_RAIN, P_DEP, P_WASTE, P_NEWS1, P_NEWS2, P_NEWS3, P_QR, P_CLOCK, P_SUN, P_BREAK,
-       P_STOCKS, P_ETFS, P_JOKE, P_NINA, P_COUNT };
+       P_STOCKS, P_ETFS, P_JOKE, P_NINA, P_TTT, P_QUOTE, P_PROMI, P_PHOTO, P_COUNT };
 const char *const PAGE_KEY[P_COUNT] = {"dsl", "net", "now", "days", "rain", "dep", "waste", "news1", "news2", "news3", "qr",
-                                       "clock", "sun", "break", "stocks", "etfs", "joke", "nina"};
+                                       "clock", "sun", "break", "stocks", "etfs", "joke", "nina", "ttt", "quote", "promi", "photo"};
 const char *const PAGE_NAME[P_COUNT] = {"DSL-Leitung", "Internet", "Wetter aktuell", "3-Tage-Vorhersage", "Regen", "Abfahrten",
                                         "Müllabfuhr", "Nachricht 1", "Nachricht 2", "Nachricht 3", "QR-Code für Einstellungen",
-                                        "Uhrzeit und Datum", "Sonne", "Eilmeldung", "Aktien", "ETFs", "Witz des Tages", "Warnung (NINA)"};
+                                        "Uhrzeit und Datum", "Sonne", "Eilmeldung", "Aktien", "ETFs", "Witz des Tages", "Warnung (NINA)",
+                                        "Tic-Tac-Toe", "Zitat des Tages", "Geburtstag", "Bilderrahmen"};
 const uint8_t DEFAULT_ORDER[P_COUNT] = {P_NINA, P_BREAK, P_CLOCK, P_DSL, P_NET, P_NOW, P_DAYS, P_RAIN, P_SUN, P_DEP, P_WASTE,
-                                        P_NEWS1, P_NEWS2, P_NEWS3, P_STOCKS, P_ETFS, P_JOKE, P_QR};
+                                        P_NEWS1, P_NEWS2, P_NEWS3, P_STOCKS, P_ETFS, P_JOKE, P_QUOTE, P_PROMI, P_TTT, P_PHOTO, P_QR};
 // the shares and ETFs on the pages "Aktien" and "ETFs" (Yahoo Finance symbols, Xetra listings in euros), changeable in the web interface
 const int LIST_N = 6;
 const char *const LIST_SYM[LIST_N] = {"NVD.DE", "APC.DE", "MSF.DE", "EUNL.DE", "VWCE.DE", "SXR8.DE"};
@@ -314,8 +329,22 @@ WasteData waste;
 NetData net;
 NewsData news;
 BreakData brk;
+bool sdOk = false, sd4bit = false;  // microSD card mounted, with 4 data lines
+const char *PHOTO_DIR = "/Photos";  // Bilderrahmen: the JPEGs in this folder of the card, in name order
+std::vector<String> photos;
+int photoShow = 0;                  // photo shown, moves on each time the page appears
+uint32_t photosVer = 0;             // changes whenever the list changes (for the picture cache)
 uint32_t memBlockMin = UINT32_MAX;  // smallest "largest free block" since the start (for /api/state)
 NinaData nina;
+struct TttGame {
+  bool on = false;
+  int8_t b[9] = {};                 // 0 free, 1 you, 2 JADE
+  int8_t turn = 1, result = 0, line = -1;  // result: 0 running, 1 you won, 2 JADE won, 3 draw
+  bool youFirst = true, overlay = false;  // overlay: the result panel is shown
+  unsigned long lastAt = 0, cpuAt = 0, endAt = 0;
+  String msg, think;
+  uint16_t won = 0, lost = 0, drawn = 0;
+} ttt;
 volatile bool ninaAlert = false;
 unsigned long ninaTestAt = 0;  // a new NINA warning has arrived: show it, sound the siren
 volatile bool brkAlert = false;  // a new breaking news item has arrived: show it, sound the tone
@@ -828,6 +857,105 @@ void jokeToday(String &a, String &b) {
   b = j.substring(k + 1);
 }
 
+// Zitat des Tages: same idea as the joke, with another step so joke and quote do not run in parallel
+void quoteToday(String &q, String &src) {
+  long d = clockValid() ? today() : 0;
+  auto gcd = [](int x, int y) { while (y) { int t = x % y; x = y; y = t; } return x; };
+  int step = 53;
+  while (gcd(step, QUOTE_N) != 1) step++;
+  int i = (int)((d % QUOTE_N) * step % QUOTE_N);
+  String j = QUOTES[i];
+  int k = j.indexOf('|');
+  q = j.substring(0, k);
+  src = j.substring(k + 1);
+}
+
+// Geburtstag: the best-known living people born on this day (promis.h, made by tools/promis.py from Wikipedia and
+// Wikidata), each with a photo from Wikimedia Commons. The page shows the next person every time it appears.
+const int PROMI_MAX = 5;
+const char *WIKI_UA = "JADE-Touch/1.3 (https://github.com/AndiCologne/JADE-Touch)";  // Wikimedia asks for a telling user agent
+struct PromiData { long day = -1; uint8_t n = 0; uint8_t *img[PROMI_MAX] = {}; size_t len[PROMI_MAX] = {}; uint8_t tries[PROMI_MAX] = {};
+                   unsigned long okMs = 0; String err; } promi;
+int promiShow = 0;  // entry of the day being shown
+volatile unsigned long nextPromi = 4000;
+
+int dayIndex() {  // 0 = 1 January, 59 = 29 February, 365 = 31 December, the same in every year
+  static const int START[12] = {0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335};
+  time_t t = time(nullptr);
+  struct tm l;
+  localtime_r(&t, &l);
+  return START[l.tm_mon] + l.tm_mday - 1;
+}
+int promiFirst() { return PROMI_DAY[dayIndex()]; }
+int promiCount() { if (!clockValid()) return 0; int d = dayIndex(); return min(PROMI_MAX, (int)PROMI_DAY[d + 1] - (int)PROMI_DAY[d]); }
+String promiField(int i, int k) {  // field k of entry i: 0 year of birth, 1 name, 2 description, 3 picture
+  String s = PROMIS[i];
+  int a = 0;
+  for (int j = 0; j < k && a >= 0; j++) { a = s.indexOf('|', a); if (a >= 0) a++; }
+  if (a < 0) return "";
+  int b = s.indexOf('|', a);
+  return s.substring(a, b < 0 ? s.length() : b);
+}
+int promiAge(int i) {
+  time_t t = time(nullptr);
+  struct tm l;
+  localtime_r(&t, &l);
+  return l.tm_year + 1900 - promiField(i, 0).toInt();
+}
+
+uint8_t *httpsGetBytes(const String &url, size_t &len, size_t maxLen, int &code) {  // whole body in PSRAM, nullptr on failure
+  len = 0;
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.setConnectTimeout(5000);
+  h.setTimeout(10000);
+  h.useHTTP10(true);
+  if (!h.begin(c, url)) { code = -100; return nullptr; }
+  h.setUserAgent(WIKI_UA);
+  code = h.GET();
+  int size = h.getSize();
+  uint8_t *buf = nullptr;
+  if (code == 200 && size > 0 && (size_t)size <= maxLen && (buf = (uint8_t *)ps_malloc(size))) {
+    auto *st = h.getStreamPtr();
+    unsigned long last = millis();
+    while ((int)len < size && millis() - last < 8000) {
+      int a = st->available();
+      if (a <= 0) { delay(2); continue; }
+      len += st->read(buf + len, min(a, size - (int)len));
+      last = millis();
+    }
+    if ((int)len < size) { free(buf); buf = nullptr; len = 0; }
+  }
+  h.end();
+  return buf;
+}
+
+// loads one missing photo per call; returns when to call again
+unsigned long fetchPromi() {
+  if (!clockValid()) return 5000;
+  long d = today();
+  if (promi.day != d) {  // a new day, new people
+    Lock l;
+    for (int k = 0; k < PROMI_MAX; k++) { free(promi.img[k]); promi.img[k] = nullptr; promi.len[k] = 0; promi.tries[k] = 0; }
+    promi.day = d; promi.n = promiCount(); promi.err = ""; promi.okMs = millis();
+    promiShow = 0;
+  }
+  for (int k = 0; k < promi.n; k++) {
+    if (promi.img[k] || promi.tries[k] >= 3) continue;
+    promi.tries[k]++;
+    String path = promiField(promiFirst() + k, 3);
+    size_t len;
+    int code;
+    uint8_t *buf = path.length() ? httpsGetBytes("https://upload.wikimedia.org/wikipedia/commons/thumb/" + path, len, 400000, code) : nullptr;
+    Lock l;
+    if (!buf) { promi.err = code > 0 ? "Foto: HTTP " + String(code) : String("Foto nicht geladen"); return RETRY; }
+    promi.img[k] = buf; promi.len[k] = len; promi.err = ""; promi.okMs = millis();
+    return 1500;
+  }
+  return 10UL * 60000;
+}
+
 // Collection calendar of the Abfallwirtschaftsbetriebe Köln; this and the next two months.
 bool fetchWaste() {
   if (!clockValid()) return fail(waste, "Uhrzeit fehlt");
@@ -1186,6 +1314,21 @@ String speechText(int p) {
       jokeToday(a, b);
       return "Der Witz des Tages. " + a + " ... " + b;
     }
+    case P_QUOTE: {
+      String q, src;
+      quoteToday(q, src);
+      return "Das Zitat des Tages, von " + src + ": " + q;
+    }
+    case P_PROMI:
+      return promiSpeech();
+    case P_PHOTO:
+      if (photos.empty()) return "Im Bilderrahmen sind keine Fotos.";
+      return "Der Bilderrahmen zeigt Foto " + String(photoShow % (int)photos.size() + 1) + " von " + String(photos.size()) + ".";
+    case P_TTT:
+      if (ttt.on && !ttt.result) return ttt.turn == 1 ? "Du bist dran. Tippe auf ein freies Feld." : "Ich überlege noch.";
+      return "Tic-Tac-Toe gegen JADE. Berühre das Display, und wir spielen." +
+             (tttPlayed() ? " Bisher steht es " + String(ttt.won) + " zu " + String(ttt.lost) + (ttt.won > ttt.lost ? " für dich." : ttt.won < ttt.lost ? " für mich." : ".")
+                          : String(""));
     case P_QR:
       return "Die Einstellungen öffnest du im Browser unter " + String(HOSTNAME) + " Punkt local, oder mit der Adresse " + WiFi.localIP().toString() +
              ". Oder scanne einfach den QR-Code mit dem Handy.";
@@ -1203,7 +1346,7 @@ unsigned long toastUntil = 0;
 bool redrawNow = false;
 void toast(const String &t) { toastText = t; toastUntil = millis() + 3000; redrawNow = true; }
 
-volatile int ttsAlert = 0;  // play a warning before the text: 1 rising tone (breaking news), 2 siren (NINA)
+volatile int ttsAlert = 0;  // play a sound before the text: 1 rising tone (breaking news), 2 siren (NINA), 3..5 Tic-Tac-Toe tunes
 
 // loudness of the warning tone and the siren, independent of the speech volume: quiet, medium, loud
 const uint8_t ALARM_LEVEL[3] = {25, 45, 75};
@@ -1279,6 +1422,18 @@ void playSiren() {
   memset(out, 0, sizeof out);
   for (int z = 0; z < 8; z++) i2s.write((uint8_t *)out, sizeof out);
   digitalWrite(AMP_EN, HIGH);
+}
+
+// Tic-Tac-Toe tunes (tunes.h): computed completely in advance into PSRAM, then played like the speech, so the speaker never
+// waits for the next samples. Volume as set for the speech.
+void playJingle(int kind) {
+  size_t n = tuneSamples(kind, EXAMPLE_SAMPLE_RATE);
+  int16_t *buf = (int16_t *)ps_malloc(n * sizeof(int16_t));
+  if (!buf) return;
+  renderTune(kind, buf, n, EXAMPLE_SAMPLE_RATE);
+  WavSrc w{buf, n};
+  if (!ttsStop) playPcm(wavSource, &w);
+  free(buf);
 }
 
 // Plays 44.1 kHz mono samples pulled from next() at the set volume; the LED on the back glows blue with the voice.
@@ -1526,7 +1681,7 @@ void ttsRun(void *) {
   if (ttsAlert) {
     ttsState = 2;
     redrawNow = true;
-    if (ttsAlert == 2) playSiren(); else playAlert();
+    if (ttsAlert == 2) playSiren(); else if (ttsAlert >= 3) playJingle(ttsAlert); else playAlert();
     ttsAlert = 0;
     if (ttsText.length() && !ttsStop) { ttsState = 1; redrawNow = true; delay(400); }
   }
@@ -1605,7 +1760,7 @@ void speak(const String &text) {
   xTaskCreatePinnedToCore(ttsRun, "tts", 8192, nullptr, 3, nullptr, 1);
 }
 
-void alertAndSpeak(const String &text, int kind) {  // warning tone (1) or siren (2), then the text if there is one and a voice
+void alertAndSpeak(const String &text, int kind) {  // warning tone (1), siren (2) or tune (3..5), then the text if there is one and a voice
   if (ttsState) return;
   bool say = text.length() && canSpeak() && WiFi.status() == WL_CONNECTED;
   ttsText = say ? text : String(""); ttsUrl = cfg.tts; ttsVoice = cfg.voice;
@@ -2214,6 +2369,374 @@ void pageJoke() {
   fitBlock(a, b, HF, BF, 5, 42, H - 40, C_LBL, C_YELLOW);
 }
 
+void pageQuote() {
+  header("Zitat des Tages");
+  String q, src;
+  quoteToday(q, src);
+  static const lgfx::IFont *const HF[] = {&fR20, &fR17, &fR17, &fR14, &fR11};
+  static const lgfx::IFont *const BF[] = {&fR14, &fR14, &fR11, &fR11, &fR11};
+  fitBlock("\xC2\xBB" + q + "\xC2\xAB", src, HF, BF, 5, 42, H - 40, C_LBL, C_SEC);  // »quote«
+}
+
+// ---- Geburtstag ----
+LGFX_Sprite photo(&tft);  // the decoded photo, kept until another person or orientation is shown
+long photoKey = -1;
+
+bool jpgSize(const uint8_t *b, size_t n, int &w, int &h) {  // from the frame header (SOF0..SOF2)
+  for (size_t i = 2; i + 9 < n;) {
+    if (b[i] != 0xFF) return false;
+    uint8_t m = b[i + 1];
+    int len = b[i + 2] << 8 | b[i + 3];
+    if (m >= 0xC0 && m <= 0xC2) { h = b[i + 5] << 8 | b[i + 6]; w = b[i + 7] << 8 | b[i + 8]; return w > 0 && h > 0; }
+    i += 2 + len;
+  }
+  return false;
+}
+
+// the photo fills the box (cut at the sides or below, faces are usually in the upper part); without one: the initials
+void promiPhoto(int k, int i, int x, int y, int w, int h) {
+  long key = ((promi.day % 100000) * 8 + k) * 4 + (PT ? 1 : 0) + (promi.img[k] ? 2 : 0);
+  if (photoKey != key || photo.width() != w) {
+    photo.deleteSprite();
+    photo.setPsram(true);
+    photo.setColorDepth(16);
+    if (!photo.createSprite(w, h)) { photoKey = -1; return; }
+    photo.fillScreen(C_CELL);
+    int iw, ih;
+    bool ok = false;
+    if (promi.img[k] && jpgSize(promi.img[k], promi.len[k], iw, ih)) {
+      float z = max((float)w / iw, (float)h / ih);
+      int dx = (w - (int)lroundf(iw * z)) / 2, dy = -(int)lroundf((ih * z - h) * 0.2f);
+      ok = photo.drawJpg(promi.img[k], promi.len[k], dx, dy, 0, 0, 0, 0, z, z);
+    }
+    if (!ok) {  // initials on a grey card
+      String nm = promiField(i, 1), ini;
+      ini += nm[0];
+      int sp = nm.lastIndexOf(' ');
+      if (sp > 0 && sp + 1 < (int)nm.length()) ini += nm[sp + 1];
+      photo.setFont(&fB35);
+      photo.setTextColor(C_SEC);
+      photo.setTextDatum(textdatum_t::middle_center);
+      photo.drawString(ini.c_str(), w / 2, h / 2);
+    }
+    photoKey = key;
+  }
+  photo.pushSprite(G, x, y);
+  // rounded corners: cover the corners of the picture with the background
+  const int r = 10;
+  for (int c = 0; c < 4; c++) {
+    int cx = c & 1 ? x + w - r : x + r - 1, cy = c & 2 ? y + h - r : y + r - 1;
+    for (int yy = 0; yy < r; yy++)
+      for (int xx = 0; xx < r; xx++) {
+        int px = c & 1 ? cx + xx : cx - xx, py = c & 2 ? cy + yy : cy - yy;
+        if (xx * xx + yy * yy > r * r) G->drawPixel(px, py, C_BG);
+      }
+  }
+}
+
+void pagePromi() {
+  int n = promiCount();
+  txt("Geburtstag", 14, 28, &fB17, C_LBL);
+  if (n > 1) txtR(String(promiShow % n + 1) + "/" + n, XR, 28, &fR17, C_SEC);
+  if (!clockValid()) return noData("");
+  if (!n) { txtC("Heute keine Promis", XC, 120 + DY, &fB20, C_SEC); return; }
+  int k = promiShow % n, i = promiFirst() + k;
+  String name = promiField(i, 1), desc = promiField(i, 2), age = "wird heute " + String(promiAge(i));
+  String nl[2], dl[4];
+  int nn, nd;
+  if (PT) {  // photo on top, centred; name, age and description below
+    const int pw = 128, ph = 160;
+    promiPhoto(k, i, XC - pw / 2, 40, pw, ph);
+    const lgfx::IFont *nf = tw(name, &fB17) <= LW ? &fB17 : &fB14;
+    wrap(name, LW, 2, nl, nn, nf);
+    int y = 222;
+    for (int j = 0; j < nn; j++, y += 18) txtC(nl[j], XC, y, nf, C_LBL);
+    txtC(age, XC, y + 1, &fR14, C_YELLOW);
+    y += 19;
+    wrap(desc, LW, nn > 1 ? 1 : 2, dl, nd, &fR11);
+    for (int j = 0; j < nd; j++, y += 15) txtC(dl[j], XC, y, &fR11, C_SEC);
+    return;
+  }
+  const int pw = 120, ph = 152, tx = 148, tw0 = XR - tx;  // landscape: photo left, text right
+  promiPhoto(k, i, 14, 42, pw, ph);
+  const lgfx::IFont *nf = tw(name, &fB20) <= tw0 ? &fB20 : &fB17;
+  wrap(name, tw0, 2, nl, nn, nf);
+  int y = 64;
+  for (int j = 0; j < nn; j++, y += 24) txt(nl[j], tx, y, nf, C_LBL);
+  txt(age, tx, y + 2, &fR17, C_YELLOW);
+  y += 28;
+  const lgfx::IFont *df = &fR14;
+  if (!wrap(desc, tw0, nn > 1 ? 3 : 4, dl, nd, df)) { df = &fR11; wrap(desc, tw0, nn > 1 ? 4 : 5, dl, nd, df); }
+  for (int j = 0; j < nd; j++, y += df == &fR14 ? 19 : 16) txt(dl[j], tx, y, df, C_SEC);
+}
+
+// ---- Bilderrahmen ----
+LGFX_Sprite frame(&tft);  // the decoded photo, kept while it is shown
+long frameKey = -1;
+String frameErr;
+
+// The photo fills the whole screen (no page dots, no "Vorlesen" button). If its shape is far from the screen's (a landscape photo on the portrait
+// display), it is shown whole with black edges instead of losing most of it.
+void pagePhoto() {
+  int n = photos.size();
+  if (!n) {
+    header("Bilderrahmen");
+    txtC(sdOk ? "Keine Fotos" : "Keine Speicherkarte", XC, 112 + DY, &fB20, C_LBL);
+    txtC(sdOk ? "im Ordner Photos" : "eingesteckt", XC, 142 + DY, &fR14, C_SEC);
+    return;
+  }
+  int k = photoShow % n, w = W, h = H;  // the whole screen: this page has no footer
+  long key = ((long)(photosVer % 100000) * 1000 + k) * 2 + (PT ? 1 : 0);
+  if (key != frameKey || frame.width() != w || frame.height() != h) {
+    frameKey = key;
+    frameErr = "";
+    if (frame.width() != w || frame.height() != h) {
+      frame.deleteSprite();
+      frame.setPsram(true);
+      frame.setColorDepth(16);
+      if (!frame.createSprite(w, h)) { frameKey = -1; return; }
+    }
+    frame.fillScreen(C_BG);
+    uint8_t *buf = nullptr;
+    size_t len = 0;
+    File f = SD_MMC.open(String(PHOTO_DIR) + "/" + photos[k]);
+    if (!f) frameErr = "Foto nicht lesbar";
+    else if (f.size() > 6UL * 1048576) frameErr = "Foto zu groß";
+    else if (!(buf = (uint8_t *)ps_malloc(f.size()))) frameErr = "Zu wenig Speicher";
+    else len = f.read(buf, f.size());
+    if (f) f.close();
+    int iw, ih;
+    if (buf && !frameErr.length()) {
+      if (!jpgSize(buf, len, iw, ih)) frameErr = "Kein JPEG";
+      else {
+        float ri = (float)iw / ih, rb = (float)w / h, q = ri > rb ? ri / rb : rb / ri;
+        float z = q < 1.35f ? max((float)w / iw, (float)h / ih) : min((float)w / iw, (float)h / ih);  // fill or fit
+        int dx = (w - (int)lroundf(iw * z)) / 2, dy = (h - (int)lroundf(ih * z)) / 2;
+        if (!frame.drawJpg(buf, len, dx, dy, 0, 0, 0, 0, z, z)) frameErr = "Format nicht lesbar (progressives JPEG?)";
+      }
+    }
+    free(buf);
+  }
+  if (frameErr.length()) {
+    header("Bilderrahmen");
+    txtC(photos[k], XC, 112 + DY, &fB20, C_LBL);
+    txtC(frameErr, XC, 142 + DY, &fR14, C_SEC);
+    return;
+  }
+  frame.pushSprite(G, 0, 0);
+}
+
+String promiSpeech() {
+  int n = promiCount();
+  if (!n) return "Heute hat kein bekannter Mensch aus meiner Liste Geburtstag.";
+  int i = promiFirst() + promiShow % n;
+  String d = promiField(i, 2);
+  int a;
+  while ((a = d.indexOf(" (")) >= 0) { int b = d.indexOf(')', a); if (b < 0) break; d.remove(a, b - a + 1); }  // without (party, years)
+  d.replace(" ...", "");
+  if (d.length() && d[0] >= 'a' && d[0] <= 'z') d[0] = d[0] - 32;
+  return "Heute hat " + promiField(i, 1) + " Geburtstag und wird " + String(promiAge(i)) + ". " + d + ".";
+}
+
+// ---- Tic-Tac-Toe: you (X, blue) against JADE (O, orange). JADE plays well, but not perfectly: now and then it
+// overlooks a threat, so you can win. Who starts alternates. A win gets a fanfare, a loss a sad trombone.
+int tttJingle = 0;  // tune still to be played (3 win, 4 loss, 5 draw)
+const int8_t TTT_LINES[8][3] = {{0, 1, 2}, {3, 4, 5}, {6, 7, 8}, {0, 3, 6}, {1, 4, 7}, {2, 5, 8}, {0, 4, 8}, {2, 4, 6}};
+const char *const TTT_WIN[] = {
+  "Glückwunsch! Ich habe dich natürlich gewinnen lassen.",
+  "Gewonnen! Ich war abgelenkt, die Börse hat gerade angerufen.",
+  "Respekt! Ich gehe kurz in die Ecke und schäme mich.",
+  "Du hast gewonnen. Das bleibt aber unter uns, ja?",
+  "Na gut, Sieg für dich. Ich verlange eine Revanche!",
+};
+const char *const TTT_LOSE[] = {
+  "Ich habe gewonnen. Mein Prozessor glüht vor Stolz.",
+  "Sieg für JADE! Nimm's nicht so schwer, ich rechne 240 Millionen Takte pro Sekunde.",
+  "Gewonnen! Das erzähle ich heute Abend allen Geräten im WLAN.",
+  "Ich gewinne. Soll ich beim nächsten Mal mit geschlossenen Augen spielen?",
+  "Mensch gegen Maschine: eins zu null für die Maschine.",
+};
+const char *const TTT_DRAW[] = {
+  "Unentschieden. Wie immer, wenn Profis spielen.",
+  "Remis. Wir sind einfach zu gut füreinander.",
+  "Keiner gewinnt. Das nennt man wohl Diplomatie.",
+};
+const char *const TTT_THINK[] = {"JADE überlegt ...", "Hmm, Moment ...", "Ich rechne ...", "Gleich, gleich ...", "Aha! Ich sehe was ..."};
+
+int tttWinner(const int8_t *b, int8_t *line = nullptr) {
+  for (int l = 0; l < 8; l++) {
+    int a = TTT_LINES[l][0];
+    if (b[a] && b[a] == b[TTT_LINES[l][1]] && b[a] == b[TTT_LINES[l][2]]) { if (line) *line = l; return b[a]; }
+  }
+  return 0;
+}
+int tttCompletes(const int8_t *b, int who) {  // a free cell that completes a line for who, or -1
+  for (int c = 0; c < 9; c++) {
+    if (b[c]) continue;
+    int8_t t[9];
+    memcpy(t, b, 9);
+    t[c] = who;
+    if (tttWinner(t) == who) return c;
+  }
+  return -1;
+}
+int tttCpuMove() {
+  int m = tttCompletes(ttt.b, 2);
+  if (m >= 0 && random(100) < 95) return m;  // its own win: hardly ever missed
+  m = tttCompletes(ttt.b, 1);
+  if (m >= 0 && random(100) < 72) return m;  // your threat: overlooked now and then
+  if (!ttt.b[4] && random(100) < 70) return 4;
+  int corner[4], nc = 0, any[9], na = 0;
+  for (int c : {0, 2, 6, 8}) if (!ttt.b[c]) corner[nc++] = c;
+  for (int c = 0; c < 9; c++) if (!ttt.b[c]) any[na++] = c;
+  if (nc && random(100) < 70) return corner[random(nc)];
+  return na ? any[random(na)] : -1;
+}
+void tttNewGame() {
+  memset(ttt.b, 0, sizeof ttt.b);
+  ttt.on = true; ttt.result = 0; ttt.line = -1; ttt.overlay = false;
+  ttt.turn = ttt.youFirst ? 1 : 2;
+  ttt.youFirst = !ttt.youFirst;
+  ttt.lastAt = millis();
+  ttt.think = TTT_THINK[random(sizeof TTT_THINK / sizeof TTT_THINK[0])];
+  ttt.cpuAt = millis() + 900;
+}
+void tttCheckEnd() {
+  int w = tttWinner(ttt.b, &ttt.line);
+  bool full = true;
+  for (int c = 0; c < 9; c++) full &= ttt.b[c] != 0;
+  if (!w && !full) return;
+  ttt.result = w ? w : 3;
+  ttt.endAt = millis();
+  if (ttt.result == 1) { ttt.won++; ttt.msg = TTT_WIN[random(sizeof TTT_WIN / sizeof TTT_WIN[0])]; tttJingle = 3; }
+  else if (ttt.result == 2) { ttt.lost++; ttt.msg = TTT_LOSE[random(sizeof TTT_LOSE / sizeof TTT_LOSE[0])]; tttJingle = 4; }
+  else { ttt.drawn++; ttt.msg = TTT_DRAW[random(sizeof TTT_DRAW / sizeof TTT_DRAW[0])]; tttJingle = 5; }
+}
+void tttGeom(int &x0, int &y0, int &c) {
+  if (PT) { c = 66; x0 = (W - 3 * c) / 2; y0 = 62; }
+  else { c = 52; x0 = 14; y0 = 42; }
+}
+void tttTap(int x, int y) {
+  ttt.lastAt = millis();
+  if (!ttt.on || (ttt.result && millis() - ttt.endAt > 1200)) { stopSpeech(); tttNewGame(); return; }
+  if (ttt.result || ttt.turn != 1) return;
+  int x0, y0, c;
+  tttGeom(x0, y0, c);
+  if (x < x0 || y < y0 || x >= x0 + 3 * c || y >= y0 + 3 * c) return;
+  int cell = (y - y0) / c * 3 + (x - x0) / c;
+  if (ttt.b[cell]) return;
+  ttt.b[cell] = 1;
+  tttCheckEnd();
+  if (!ttt.result) {
+    ttt.turn = 2;
+    ttt.think = TTT_THINK[random(sizeof TTT_THINK / sizeof TTT_THINK[0])];
+    ttt.cpuAt = millis() + 600 + random(700);
+  }
+}
+bool tttStep() {  // JADE's move and the tune; true if the page must be redrawn
+  if (tttJingle) {
+    if (ttsState) stopSpeech();
+    else {
+      bool say = !isNight();
+      alertAndSpeak(say ? ttt.msg : String(""), tttJingle);
+      tttJingle = 0;
+    }
+  }
+  if (ttt.on && ttt.result && !ttt.overlay && millis() - ttt.endAt > 1800) { ttt.overlay = true; return true; }  // result panel
+  if (!ttt.on || ttt.result || ttt.turn != 2 || (long)(millis() - ttt.cpuAt) < 0) return false;
+  int m = tttCpuMove();
+  if (m >= 0) ttt.b[m] = 2;
+  tttCheckEnd();
+  if (!ttt.result) ttt.turn = 1;
+  return true;
+}
+
+void tttX(int cx, int cy, int s, uint32_t col) {
+  float t = max(2.0f, s * 0.06f);
+  G->drawWideLine(cx - s, cy - s, cx + s, cy + s, t, col);
+  G->drawWideLine(cx + s, cy - s, cx - s, cy + s, t, col);
+}
+void tttBoard(const int8_t *b, int x0, int y0, int c, int line) {
+  for (int k = 1; k <= 2; k++) {
+    G->fillSmoothRoundRect(x0 + k * c - 2, y0 + 3, 4, 3 * c - 6, 2, C_TER);
+    G->fillSmoothRoundRect(x0 + 3, y0 + k * c - 2, 3 * c - 6, 4, 2, C_TER);
+  }
+  for (int i = 0; i < 9; i++) {
+    int cx = x0 + (i % 3) * c + c / 2, cy = y0 + (i / 3) * c + c / 2;
+    if (b[i] == 1) tttX(cx, cy, c * 27 / 100, C_BLUE);
+    else if (b[i] == 2) ring(cx, cy, c * 31 / 100, max(3, c * 9 / 100), C_ORANGE);
+  }
+  if (line >= 0) {
+    int a = TTT_LINES[line][0], e = TTT_LINES[line][2];
+    float ax = x0 + (a % 3) * c + c / 2, ay = y0 + (a / 3) * c + c / 2, ex = x0 + (e % 3) * c + c / 2, ey = y0 + (e / 3) * c + c / 2;
+    float dx = (ex - ax) / 6, dy = (ey - ay) / 6;  // a little beyond the outer marks
+    G->drawWideLine(ax - dx, ay - dy, ex + dx, ey + dy, 3.0f, C_LBL);
+  }
+}
+
+void tttOverlay() {
+  uint32_t col = ttt.result == 1 ? C_GREEN : ttt.result == 2 ? C_RED : C_YELLOW;
+  String title = ttt.result == 1 ? "Gewonnen!" : ttt.result == 2 ? "Verloren!" : "Unentschieden";
+  int w = W - 28;
+  String lines[4];
+  int n;
+  wrap(ttt.msg, w - 28, 4, lines, n, &fR14);
+  int lh = 20, h = 46 + n * lh + 30, y = max(40, (FOOT_Y - h) / 2 + 12);
+  G->fillSmoothRoundRect(14, y, w, h, 14, C_CELL2);
+  G->fillSmoothRoundRect(15, y + 1, w - 2, h - 2, 13, C_CELL);
+  txtC(title, XC, y + 32, &fB20, col);
+  for (int j = 0; j < n; j++) txtC(lines[j], XC, y + 56 + j * lh, &fR14, C_LBL);
+  txtC("Nochmal? Einfach berühren.", XC, y + h - 12, &fR11, C_SEC);
+}
+
+String tttScore() { return "Du " + String(ttt.won) + "  \xC2\xB7  JADE " + String(ttt.lost) + "  \xC2\xB7  Remis " + String(ttt.drawn); }
+bool tttPlayed() { return ttt.won + ttt.lost + ttt.drawn > 0; }
+
+void pageTtt() {
+  if (!ttt.on) {  // invitation
+    header("Tic-Tac-Toe");
+    static const int8_t DEMO[9] = {1, 2, 0, 0, 1, 0, 2, 0, 0};
+    String hint = "Zum Spielen berühren";
+    if (PT) {
+      tttBoard(DEMO, XC - 66, 50, 44, -1);
+      if (tw(hint, &fB20) <= LW) txtC(hint, XC, 216, &fB20, C_LBL);
+      else { txtC("Zum Spielen", XC, 208, &fB20, C_LBL); txtC("berühren", XC, 234, &fB20, C_LBL); }
+      txtC(tttPlayed() ? tttScore() : String("Du (X) gegen JADE (O)"), XC, 262, &fR11, C_SEC);
+    } else {
+      tttBoard(DEMO, 14, 48, 42, -1);
+      const int tx = 154;
+      const lgfx::IFont *hf = tw("Zum Spielen", &fB20) <= XR - tx ? &fB20 : &fB17;
+      txt("Zum Spielen", tx, 92, hf, C_LBL);
+      txt("berühren", tx, 118, hf, C_LBL);
+      txt("Du (X) gegen JADE (O)", tx, 146, &fR11, C_SEC);
+      if (tttPlayed()) {
+        txt("Du " + String(ttt.won) + "   JADE " + String(ttt.lost), tx, 174, &fR14, C_SEC);
+        txt("Remis " + String(ttt.drawn), tx, 194, &fR11, C_SEC);
+      }
+    }
+    return;
+  }
+  int x0, y0, c;
+  tttGeom(x0, y0, c);
+  String st = ttt.result ? String("") : ttt.turn == 1 ? String("Du bist dran") : ttt.think;
+  uint32_t scol = ttt.turn == 1 ? C_BLUE : C_ORANGE;
+  header("Tic-Tac-Toe");
+  if (PT) {
+    txtC(st, XC, 52, &fR14, scol);
+    txtC(tttScore(), XC, 278, &fR11, C_SEC);
+  } else {
+    String l[3];
+    int n;
+    wrap(st, XR - 184, 3, l, n, &fR14);
+    for (int j = 0; j < n; j++) txt(l[j], 184, 66 + j * 20, &fR14, scol);
+    txt("Du", 184, 150, &fR14, C_SEC); txtR(String(ttt.won), XR, 150, &fR14, C_LBL);
+    txt("JADE", 184, 172, &fR14, C_SEC); txtR(String(ttt.lost), XR, 172, &fR14, C_LBL);
+    txt("Remis", 184, 194, &fR14, C_SEC); txtR(String(ttt.drawn), XR, 194, &fR14, C_LBL);
+  }
+  tttBoard(ttt.b, x0, y0, c, ttt.result == 1 || ttt.result == 2 ? ttt.line : -1);
+  if (ttt.result && (ttt.overlay || millis() - ttt.endAt > 1800)) tttOverlay();
+}
+
 void pageClock() {
   if (!clockValid()) {
     txtC("Uhrzeit", XC, 112 + DY, &fB20, C_LBL);
@@ -2349,6 +2872,10 @@ void drawPage(int i) {
     case P_STOCKS: case P_ETFS: pageList(i); break;
     case P_JOKE: pageJoke(); break;
     case P_NINA: pageNina(); break;
+    case P_TTT: pageTtt(); break;
+    case P_QUOTE: pageQuote(); break;
+    case P_PROMI: pagePromi(); break;
+    case P_PHOTO: pagePhoto(); break;
   }
 }
 
@@ -2417,7 +2944,7 @@ void renderFrame(LGFX_Sprite *s, int page) {
   Lock l;
   s->fillScreen(C_BG);
   drawPage(page);
-  footer(page);
+  if (page != P_PHOTO || photos.empty()) footer(page);  // the picture frame shows only the photo
 }
 
 void message(const char *l1, const char *l2 = "", const char *l3 = "", const char *l4 = "") {
@@ -2549,6 +3076,33 @@ void pageSummary(int i, String &value, String &status, bool &error) {
     return;
   }
   else if (i == P_JOKE) { String a, b; jokeToday(a, b); value = a; status = ""; error = false; return; }
+  else if (i == P_QUOTE) { String q, src; quoteToday(q, src); value = q + " (" + src + ")"; status = ""; error = false; return; }
+  else if (i == P_TTT) {
+    value = tttPlayed() ? tttScore() : String("Noch kein Spiel");
+    status = ttt.on && !ttt.result ? "Es wird gerade gespielt" : "Zum Spielen das Display berühren";
+    error = false;
+    return;
+  }
+  else if (i == P_PHOTO) {
+    error = false;
+    value = photos.empty() ? String("") : String(photos.size()) + " Fotos  \xC2\xB7  gerade " + photos[photoShow % (int)photos.size()];
+    status = !sdOk ? "Keine Speicherkarte" : photos.empty() ? "Keine Fotos im Ordner Photos, Seite erscheint erst mit Fotos" : "";
+    return;
+  }
+  else if (i == P_PROMI) {
+    int n = promiCount(), got = 0;
+    for (int k = 0; k < n; k++) {
+      int e = promiFirst() + k;
+      if (k) value += "  \xC2\xB7  ";
+      value += promiField(e, 1) + " (" + promiAge(e) + ")";
+      got += promi.img[k] != nullptr;
+    }
+    if (!clockValid()) value = "";
+    else if (!n) value = "Heute keine Promis";
+    error = promi.err.length() > 0;
+    status = error ? "Fehler: " + promi.err : n ? String(got) + " von " + n + " Fotos geladen" : String("");
+    return;
+  }
   else if (i == P_STOCKS || i == P_ETFS) {
     int first = i == P_STOCKS ? 0 : 3;
     has = false; okMs = millis();
@@ -2664,6 +3218,7 @@ void sendState() {
   { JsonArray t = s["touch"].to<JsonArray>(); for (int v : touchRaw) t.add(v); s["rot"] = tft.getRotation(); }
   s["psram"] = ESP.getFreePsram(); s["reset"] = (int)esp_reset_reason(); s["up"] = millis() / 1000; s["ssid"] = WiFi.SSID(); s["host"] = HOSTNAME; s["speaking"] = ttsState;
   s["asleep"] = asleep;
+  s["sd"] = sdOk ? String(sdType()) + ", " + String((uint32_t)(SD_MMC.cardSize() / 1048576ULL)) + " MB" : String("keine Karte");
   String out;
   serializeJson(d, out);
   server.sendHeader("Cache-Control", "no-store");
@@ -2777,7 +3332,21 @@ void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (
   if (p >= 0) {
     int keep = detailPage, keepPart = textPart;
     if (server.hasArg("more")) { detailPage = p; textPart = max(0, (int)server.arg("part").toInt() - 1); }  // &part=2: second text part
+    TttGame keepTtt = ttt;
+    int keepShow = promiShow;
+    if (p == P_TTT && server.hasArg("more")) {  // a game in progress (&part=2: won, with the result panel)
+      static const int8_t B1[9] = {1, 2, 0, 0, 1, 0, 2, 0, 0}, B2[9] = {1, 2, 0, 2, 1, 0, 2, 0, 1};
+      bool end = server.arg("part") == "2";
+      memcpy(ttt.b, end ? B2 : B1, 9);
+      ttt.on = true; ttt.turn = 1; ttt.result = end ? 1 : 0; ttt.line = end ? 6 : -1; ttt.overlay = end;
+      ttt.endAt = millis() - 5000; ttt.msg = TTT_WIN[1];
+      if (!tttPlayed()) { ttt.won = 2; ttt.lost = 3; ttt.drawn = 1; }
+    }
+    int keepPhoto = photoShow;
+    if (p == P_PROMI && server.hasArg("n")) promiShow = server.arg("n").toInt();  // &n=2: third person of the day
+    if (p == P_PHOTO && server.hasArg("n")) photoShow = server.arg("n").toInt();  // &n=2: third photo
     renderFrame(nxt, p);
+    ttt = keepTtt; promiShow = keepShow; photoShow = keepPhoto;
     detailPage = keep; textPart = keepPart;
     src = nxt;
   }
@@ -2808,6 +3377,168 @@ void handleWifiReset() {
   WiFiManager wm;
   wm.resetSettings();
   ESP.restart();
+}
+
+// ---------------- microSD card (read only so far) ----------------
+bool sdMount() {  // also later: a card may be put in while JADE is running
+  if (sdOk && SD_MMC.cardType() != CARD_NONE) return true;
+  SD_MMC.end();
+  sdOk = false;
+  if (!SD_MMC.setPins(SD_CLK, SD_CMD, SD_D0, SD_D1, SD_D2, SD_D3)) return false;
+  if (SD_MMC.begin("/sdcard", false, false, SDMMC_FREQ_DEFAULT)) sd4bit = true;
+  else {
+    SD_MMC.end();
+    SD_MMC.setPins(SD_CLK, SD_CMD, SD_D0);
+    if (!SD_MMC.begin("/sdcard", true, false, SDMMC_FREQ_DEFAULT)) return false;
+    sd4bit = false;
+  }
+  sdOk = SD_MMC.cardType() != CARD_NONE;
+  return sdOk;
+}
+const char *sdType() {
+  switch (SD_MMC.cardType()) { case CARD_MMC: return "MMC"; case CARD_SD: return "SD"; case CARD_SDHC: return "SDHC/SDXC"; default: return "keine"; }
+}
+void handleSd() {  // GET /api/sd[?dir=/pfad]: card and directory listing
+  JsonDocument d;
+  bool ok = sdMount();
+  d["ok"] = ok;
+  if (ok) {
+    d["type"] = sdType(); d["bus"] = sd4bit ? "4 Bit" : "1 Bit";
+    d["sizeMB"] = (uint32_t)(SD_MMC.cardSize() / 1048576ULL);
+    d["totalMB"] = (uint32_t)(SD_MMC.totalBytes() / 1048576ULL);
+    d["usedMB"] = (uint32_t)(SD_MMC.usedBytes() / 1048576ULL);
+    String dir = server.hasArg("dir") ? server.arg("dir") : String("/");
+    File root = SD_MMC.open(dir);
+    JsonArray files = d["files"].to<JsonArray>();
+    if (root && root.isDirectory()) {
+      int n = 0;
+      for (File f = root.openNextFile(); f && n < 200; f = root.openNextFile(), n++) {
+        JsonObject o = files.add<JsonObject>();
+        o["n"] = String(f.name()); o["d"] = f.isDirectory();
+        if (!f.isDirectory()) o["s"] = (uint32_t)f.size();
+        f.close();
+      }
+    } else d["err"] = "Ordner nicht gefunden";
+  }
+  String out;
+  serializeJson(d, out);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", out);
+}
+
+// ---- Bilderrahmen: photos on the card ----
+bool photoName(const String &n) {  // a JPEG, not a hidden file (the Mac leaves "._001.jpg" files on the card)
+  String l = n;
+  l.toLowerCase();
+  return !l.startsWith(".") && (l.endsWith(".jpg") || l.endsWith(".jpeg"));
+}
+void scanPhotos() {
+  std::vector<String> list;
+  if (sdMount()) {
+    File dir = SD_MMC.open(PHOTO_DIR);
+    if (dir && dir.isDirectory())
+      for (File f = dir.openNextFile(); f && list.size() < 1000; f = dir.openNextFile()) {
+        String n = f.name();
+        int sl = n.lastIndexOf('/');
+        if (sl >= 0) n = n.substring(sl + 1);
+        if (!f.isDirectory() && photoName(n)) list.push_back(n);
+        f.close();
+      }
+  }
+  std::sort(list.begin(), list.end(), [](const String &a, const String &b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+  Lock l;
+  photos = list;
+  photosVer++;
+}
+bool safePhoto(const String &n) { return n.length() && n.length() < 64 && n.indexOf('/') < 0 && n.indexOf("..") < 0 && photoName(n); }
+
+void handlePhotoList() {  // GET /api/photos: card, photos, the one shown
+  if (!sdOk) scanPhotos();  // a card put in later
+  JsonDocument d;
+  d["sd"] = sdOk ? String(sdType()) + ", " + String((uint32_t)(SD_MMC.usedBytes() / 1048576ULL)) + " von " +
+                       String((uint32_t)(SD_MMC.totalBytes() / 1048576ULL)) + " MB belegt"
+                 : String("Keine Speicherkarte");
+  d["ok"] = sdOk;
+  JsonArray a = d["files"].to<JsonArray>();
+  { Lock l; for (auto &n : photos) a.add(n); d["cur"] = photos.size() ? photoShow % (int)photos.size() : -1; }
+  String out;
+  serializeJson(d, out);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", out);
+}
+void handlePhotoFile() {  // GET /photo?f=001.jpg
+  String n = server.arg("f");
+  if (!sdOk || !safePhoto(n)) { server.send(404, "text/plain", "not found"); return; }
+  File f = SD_MMC.open(String(PHOTO_DIR) + "/" + n);
+  if (!f) { server.send(404, "text/plain", "not found"); return; }
+  server.sendHeader("Cache-Control", "no-cache");
+  server.streamFile(f, "image/jpeg");
+  f.close();
+}
+// upload (POST /api/photo, multipart): stored as the next number, e.g. 032.jpg. The web interface shrinks the photos
+// in the browser first (640 px, baseline JPEG); here only the size and the JPEG format are checked.
+File upFile;
+String upName, upErr;
+size_t upSize = 0;
+String nextPhotoName() {
+  int mx = 0;
+  { Lock l; for (auto &n : photos) mx = max(mx, (int)n.toInt()); }
+  char b[16];
+  snprintf(b, sizeof b, "%03d.jpg", mx + 1);
+  return b;
+}
+int jpgKind(File &f) {  // 0 baseline JPEG, 1 progressive or other kind the decoder cannot read, -1 no JPEG
+  uint8_t h[4];
+  f.seek(0);
+  if (f.read(h, 2) != 2 || h[0] != 0xFF || h[1] != 0xD8) return -1;
+  for (int k = 0; k < 64; k++) {
+    if (f.read(h, 4) != 4 || h[0] != 0xFF) return -1;
+    uint8_t m = h[1];
+    if (m == 0xC0 || m == 0xC1) return 0;
+    if (m >= 0xC2 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) return 1;
+    if (!f.seek(f.position() + ((h[2] << 8) | h[3]) - 2)) return -1;
+  }
+  return -1;
+}
+void handlePhotoUpload() {
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    upErr = ""; upSize = 0;
+    if (!sdMount()) { upErr = "Keine Speicherkarte"; return; }
+    if (!SD_MMC.exists(PHOTO_DIR)) SD_MMC.mkdir(PHOTO_DIR);
+    upName = nextPhotoName();
+    upFile = SD_MMC.open(String(PHOTO_DIR) + "/" + upName, FILE_WRITE);
+    if (!upFile) upErr = "Speichern nicht möglich";
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (!upFile || upErr.length()) return;
+    upSize += up.currentSize;
+    if (upSize > 4UL * 1048576) { upErr = "Foto zu groß"; return; }
+    if (upFile.write(up.buf, up.currentSize) != up.currentSize) upErr = "Karte voll?";
+  } else if (up.status == UPLOAD_FILE_END || up.status == UPLOAD_FILE_ABORTED) {
+    if (!upFile) return;
+    if (up.status == UPLOAD_FILE_ABORTED) upErr = "Übertragung abgebrochen";
+    if (!upErr.length()) {
+      upFile.close();
+      upFile = SD_MMC.open(String(PHOTO_DIR) + "/" + upName, FILE_READ);
+      int k = upFile ? jpgKind(upFile) : -1;
+      if (k) upErr = k > 0 ? "Progressives JPEG, kann das Display nicht zeigen" : "Kein JPEG";
+    }
+    upFile.close();
+    if (upErr.length()) SD_MMC.remove(String(PHOTO_DIR) + "/" + upName);
+  }
+}
+void handlePhotoUploadDone() {
+  if (upErr.length()) { server.send(400, "text/plain", upErr); return; }
+  scanPhotos();
+  { Lock l; for (int i = 0; i < (int)photos.size(); i++) if (photos[i] == upName) photoShow = i; }  // show the new one next
+  server.send(200, "text/plain", upName);
+}
+void handlePhotoDelete() {  // POST /api/photo/del f=001.jpg
+  String n = server.arg("f");
+  if (!sdOk || !safePhoto(n) || !SD_MMC.remove(String(PHOTO_DIR) + "/" + n)) { server.send(404, "text/plain", "not found"); return; }
+  scanPhotos();
+  redrawNow = true;
+  server.send(200, "text/plain", "ok");
 }
 
 // ---------------- firmware update over WLAN ----------------
@@ -2859,6 +3590,7 @@ bool pageOn(int p) {
   if (p >= P_NEWS1 && p <= P_NEWS3) return !news.has || p - P_NEWS1 < news.n;
   if (p == P_BREAK) return brk.active && millis() - brk.since < BREAK_MAX;  // only while there is breaking news
   if (p == P_NINA) return nina.active;                                     // only while there is a warning
+  if (p == P_PHOTO) return !photos.empty();                                 // only with photos on the card
   return true;
 }
 
@@ -2879,6 +3611,7 @@ void fetchOne() {
     int pg = i < 3 ? P_STOCKS : P_ETFS;
     if (cfg.pages[pg] && due(nextQuote[i])) { nextQuote[i] = millis() + (fetchQuote(i) ? QUOTE_EVERY : RETRY); return; }
   }
+  if (cfg.pages[P_PROMI] && due(nextPromi)) { nextPromi = millis() + fetchPromi(); return; }
 }
 
 void fetchTask(void *) {
@@ -2922,6 +3655,9 @@ void setup() {
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   pinMode(TP_RST, OUTPUT); digitalWrite(TP_RST, LOW); delay(10); digitalWrite(TP_RST, HIGH);
   setupAudio();
+  scanPhotos();
+  Serial.println(sdOk ? String("microSD: ") + sdType() + ", " + (uint32_t)(SD_MMC.cardSize() / 1048576ULL) + " MB, " + (sd4bit ? "4 Bit" : "1 Bit")
+                           : String("microSD: keine Karte"));
   message("JADE", "Verbinde mit WLAN ...");
 
   WiFi.setHostname(HOSTNAME);
@@ -2955,7 +3691,10 @@ void setup() {
   configTzTime(TZ_BERLIN, "de.pool.ntp.org", "pool.ntp.org");
   setupOta();  // also starts mDNS
   MDNS.addService("http", "tcp", 80);
-  server.on("/", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", INDEX_HTML); });
+  server.on("/", HTTP_GET, [] {  // never from the browser cache: after an update the page must match the firmware
+    server.sendHeader("Cache-Control", "no-cache");
+    server.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+  });
   server.on("/api/state", HTTP_GET, sendState);
   server.on("/api/config", HTTP_POST, handleConfig);
   server.on("/api/speak", HTTP_POST, handleSpeak);
@@ -2993,6 +3732,17 @@ void setup() {
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", String("{\"l\":") + (int)lroundf(m) + ",\"t\":" + (int)lroundf(micThreshold()) + ",\"s\":" + asleep + "}");
   });
+  server.on("/api/tune", HTTP_POST, [] {  // test: play a Tic-Tac-Toe tune (k=3 win, 4 loss, 5 draw) without speech
+    int k = server.hasArg("k") ? constrain(server.arg("k").toInt(), 3, 5) : 3;
+    if (ttsState) { server.send(409, "text/plain", "busy"); return; }
+    alertAndSpeak("", k);
+    server.send(200, "text/plain", "ok");
+  });
+  server.on("/api/sd", HTTP_GET, handleSd);
+  server.on("/api/photos", HTTP_GET, handlePhotoList);
+  server.on("/photo", HTTP_GET, handlePhotoFile);
+  server.on("/api/photo", HTTP_POST, handlePhotoUploadDone, handlePhotoUpload);
+  server.on("/api/photo/del", HTTP_POST, handlePhotoDelete);
   server.on("/wifi", HTTP_POST, handleWifiReset);
   server.on("/api/restart", HTTP_POST, handleRestart);
   server.begin();
@@ -3032,9 +3782,14 @@ bool textManual = false;     // the text view of breaking news / a warning was c
 unsigned long textStart = 0;
 
 void pageShown(int p) {  // called whenever a new page appears
+  static int last = -1;
+  if (last == P_PROMI && p != P_PROMI && promiCount() > 0) promiShow = (promiShow + 1) % promiCount();  // next time the next person
+  if (last == P_PHOTO && p != P_PHOTO && !photos.empty()) photoShow = (photoShow + 1) % (int)photos.size();  // and the next photo
+  last = p;
+  if (p != P_TTT) ttt.on = false;  // leaving the game ends it
   if (p != detailPage) detailPage = -1;
   textManual = false; textStart = millis();
-  if (cfg.autoRead && !isNight() && canSpeak()) pendingRead = p;
+  if (cfg.autoRead && !isNight() && canSpeak() && p != P_PHOTO) pendingRead = p;
 }
 
 // ---- standby ----
@@ -3158,7 +3913,7 @@ void loop() {
       shownAt = lastDraw = millis();
       return;
     }
-    if (abs(dx) < 15 && abs(dy) < 15 && touch.x0 >= BTN_X - 10 && touch.y0 >= BTN_Y - 14) {  // the button
+    if (abs(dx) < 15 && abs(dy) < 15 && touch.x0 >= BTN_X - 10 && touch.y0 >= BTN_Y - 14 && curPage != P_PHOTO) {  // the button
       pendingRead = -1;
       if (dt >= 700) {  // long press: switch automatic reading on or off
         setAutoRead(!cfg.autoRead);
@@ -3170,6 +3925,24 @@ void loop() {
       } else speak(speechText(curPage));
       shownAt = millis();
       redrawNow = true;
+    } else if (abs(dx) < 15 && abs(dy) < 15 && curPage == P_TTT) {  // Tic-Tac-Toe: start a game, set a mark
+      pendingRead = -1;
+      tttTap(touch.x0, touch.y0);
+      renderFrame(cur, curPage);
+      cur->pushSprite(0, 0);
+      shownAt = lastDraw = millis();
+    } else if (abs(dx) < 15 && abs(dy) < 15 && curPage == P_PROMI && promiCount() > 1) {  // birthday: the next person
+      stopSpeech();
+      promiShow = (promiShow + 1) % promiCount();
+      renderFrame(cur, curPage);
+      cur->pushSprite(0, 0);
+      shownAt = lastDraw = millis();
+    } else if (abs(dx) < 15 && abs(dy) < 15 && curPage == P_PHOTO && photos.size() > 1) {  // picture frame: the next photo
+      stopSpeech();
+      photoShow = (photoShow + 1) % (int)photos.size();
+      renderFrame(cur, curPage);
+      cur->pushSprite(0, 0);
+      shownAt = lastDraw = millis();
     } else if (abs(dx) < 15 && abs(dy) < 15 && (curPage == P_BREAK || curPage == P_NINA)) {
       // tap on breaking news or a warning: headline view <-> whole text (speech goes on)
       // tap: headline -> text part 1 -> part 2 ... -> headline
@@ -3251,8 +4024,16 @@ void loop() {
   if (lastTts && !ttsState) shownAt = millis();
   lastTts = ttsState;
 
+  // ---- Tic-Tac-Toe: JADE's move, the tune; a game holds the page until nobody has touched it for a minute,
+  // after the end of a game for 20 seconds (then the other pages go on) ----
+  if (curPage == P_TTT && tttStep()) redrawNow = true;
+  if (ttt.on && (ttt.result ? millis() - ttt.lastAt > 20000 && millis() - ttt.endAt > 20000 : millis() - ttt.lastAt > 60000)) {
+    ttt.on = false;
+    shownAt = millis() - pageMs(P_TTT);  // straight on to the next page
+  }
+
   // ---- automatic page change (paused while reading aloud) ----
-  bool hold = (curPage == P_BREAK || curPage == P_NINA) && (long)(millis() - brkHoldUntil) < 0;
+  bool hold = ((curPage == P_BREAK || curPage == P_NINA) && (long)(millis() - brkHoldUntil) < 0) || (curPage == P_TTT && ttt.on);
   if (curPage < 0 || (!ttsState && !hold && millis() - shownAt >= pageMs(curPage)) || !pageOn(curPage)) {
     int nx = stepPage(curPage, 1);
     if (cfg.sby && curPage >= 0 && nx == stepPage(-1, 1)) {  // one run through all pages is complete
