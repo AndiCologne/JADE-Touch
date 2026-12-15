@@ -45,8 +45,11 @@ Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eige
 <img src="docs/bilder/touch-zitat.png" alt="Zitat des Tages" width="260">
 <img src="docs/bilder/touch-geburtstag.png" alt="Geburtstag" width="260">
 <img src="docs/bilder/touch-tictactoe.png" alt="Tic-Tac-Toe" width="260">
+<img src="docs/bilder/touch-bilderrahmen.png" alt="Bilderrahmen (Musterbild)" width="260">
 <img src="docs/bilder/touch-nina.png" alt="Warnung (NINA, Probewarnung)" width="260">
 </p>
+
+<sub>Foto auf der Seite „Geburtstag“: Steffen Prößdorf, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0), via Wikimedia Commons. Das Bild im Bilderrahmen und die Vorschaubilder der Weboberfläche sind gezeichnete Musterbilder.</sub>
 
 ## Was anders ist als bei JADE
 
