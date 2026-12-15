@@ -10,7 +10,8 @@ import concurrent.futures as cf, datetime, gzip, io, json, os, re, sys, time, un
 
 UA = 'JADE-Touch-build/1.3 (https://github.com/AndiCologne/JADE-Touch)'
 PER_DAY, KEEP, CANDIDATES = 5, 8, 40  # KEEP: stored per day, so blocked names can be replaced
-# not celebrated on a family display: dictators, terrorists, people convicted of serious crimes (names as in the list)
+# not celebrated on this display: dictators, terrorists, people convicted of serious crimes, and a few personal choices
+# (names exactly as in the list)
 BLOCK = {
     # dictators and autocratic rulers
     'Kim Jong-un', 'Aljaksandr Lukaschenka', 'Baschar al-Assad', 'Xi Jinping', 'Modschtaba Chamenei', 'Miguel Díaz-Canel', 'Raúl Castro',
@@ -20,6 +21,8 @@ BLOCK = {
     'Dennis Rader', 'Mark David Chapman', 'Marc Dutroux',
     # convicted of sexual crimes
     'Harvey Weinstein', 'R. Kelly', 'Sean Combs', 'Gérard Depardieu', 'Mike Tyson',
+    # chosen by the owner of this JADE Touch
+    'Donald Trump', 'Uli Hoeneß', 'Recep Tayyip Erdoğan', 'Viktor Orbán', 'Bill Cosby',
 }
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'JADE_Touch', 'promis.h')
 CACHE = os.path.join(os.environ.get('PROMIS_CACHE', '/tmp'), 'promis-cache')
