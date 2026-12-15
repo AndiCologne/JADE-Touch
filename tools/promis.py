@@ -22,7 +22,7 @@ BLOCK = {
     # convicted of sexual crimes
     'Harvey Weinstein', 'R. Kelly', 'Sean Combs', 'Gérard Depardieu', 'Mike Tyson',
     # chosen by the owner of this JADE Touch
-    'Donald Trump', 'Uli Hoeneß', 'Recep Tayyip Erdoğan', 'Viktor Orbán', 'Bill Cosby',
+    'Donald Trump', 'Uli Hoeneß', 'Recep Tayyip Erdoğan', 'Viktor Orbán', 'Bill Cosby', 'Sebastian Hoeneß', 'Donald Trump Jr.',
 }
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'JADE_Touch', 'promis.h')
 CACHE = os.path.join(os.environ.get('PROMIS_CACHE', '/tmp'), 'promis-cache')

@@ -666,8 +666,8 @@ const char *const PROMIS[] PROGMEM = {
   "1964|Ferdinand von Schirach|deutscher Rechtsanwalt und Schriftsteller|5/52/Ferdinand_von_Schirach_2009.jpg/250px-Ferdinand_von_Schirach_2009.jpg",
   "1986|Emily VanCamp|kanadische Schauspielerin|9/9c/Emily_VanCamp_at_Televerse_2026.jpg/250px-Emily_VanCamp_at_Televerse_2026.jpg",
   "1947|Rolf Zuckowski|deutscher Musiker, Komponist, Produzent und Autor von Kinderliedern (* 1947)|8/83/Rolf_Zuckowski_%E2%80%93_Appen_musiziert_2015_02.jpg/250px-Rolf_Zuckowski_%E2%80%93_Appen_musiziert_2015_02.jpg",
-  "1982|Sebastian Hoeneß|deutscher Fußballspieler und -trainer|1/12/Sebastian_hoeness.jpg/250px-Sebastian_hoeness.jpg",
   "1998|Julia Scheib|österreichische Skirennläuferin|b/ba/Julia_Scheib.JPEG/250px-Julia_Scheib.JPEG",
+  "1977|Mareile Höppner|deutsche Fernsehmoderatorin und Journalistin|0/03/2024-09-25-Mareile_H%C3%B6ppner-Deutscher_Fernsehpreis_2024_-167A8357.jpg/250px-2024-09-25-Mareile_H%C3%B6ppner-Deutscher_Fernsehpreis_2024_-167A8357.jpg",
   "1986|Robert Pattinson|britischer Schauspieler und Filmproduzent|a/a4/Robert_Pattinson_Venice_Film_Festival_%283x4_cropped%29.jpg/250px-Robert_Pattinson_Venice_Film_Festival_%283x4_cropped%29.jpg",
   "1941|Senta Berger|österreichische Schauspielerin|c/cf/MJK30871_Senta_Berger_%28Berlinale_2017%29.jpg/250px-MJK30871_Senta_Berger_%28Berlinale_2017%29.jpg",
   "1993|Romelu Lukaku|belgischer Fußballspieler|3/3a/Romelu_Lukaku_Belgium_v_USA_6_July_2026-038.jpg/250px-Romelu_Lukaku_Belgium_v_USA_6_July_2026-038.jpg",
@@ -1830,9 +1830,9 @@ const char *const PROMIS[] PROGMEM = {
   "1968|Thomas D|deutscher Rapper|c/cd/Die_Fantastischen_Vier-Rock_im_Park_2014-_by_2eight_3SC9770.jpg/250px-Die_Fantastischen_Vier-Rock_im_Park_2014-_by_2eight_3SC9770.jpg",
   "1937|Anthony Hopkins|walisischer Schauspieler|0/0a/Anthony_Hopkins_Red_Sea_Festival_2025_Portrait.jpg/250px-Anthony_Hopkins_Red_Sea_Festival_2025_Portrait.jpg",
   "1943|Ben Kingsley|britischer Schauspieler|4/42/Ben_Kingsley_by_Gage_Skidmore.jpg/250px-Ben_Kingsley_by_Gage_Skidmore.jpg",
-  "1977|Donald Trump Jr.|US-amerikanischer Unternehmer und Sohn des 45. und 47. Präsidenten der USA|7/78/Donald_Trump%2C_Jr._%2853808883476%29_%28cropped%29.jpg/250px-Donald_Trump%2C_Jr._%2853808883476%29_%28cropped%29.jpg",
   "1962|Katy Karrenbauer|deutsche Schauspielerin und Sängerin|9/9a/2025-03-27_Event%2C_Leipziger_Buchmesse_und_Manga-Comic-Con_2025_STP_1811.jpg/250px-2025-03-27_Event%2C_Leipziger_Buchmesse_und_Manga-Comic-Con_2025_STP_1811.jpg",
   "1953|James Remar|US-amerikanischer Schauspieler|c/c7/JamesRemar-byPhilipRomano.jpg/250px-JamesRemar-byPhilipRomano.jpg",
+  "1941|Alex Ferguson|schottischer Fußballspieler und -trainer|1/14/Alex_Ferguson.jpg/250px-Alex_Ferguson.jpg",
 };
 const int PROMI_N = 1830;
 // first entry per day of the year (index 0 = 1 January, 59 = 29 February), PROMI_DAY[366] = end
