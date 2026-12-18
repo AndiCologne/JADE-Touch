@@ -10,7 +10,7 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 
 | Seite | Inhalt | Quelle |
 |---|---|---|
-| **Uhrzeit und Datum** | Große Uhr mit Sekunden, Wochentag, Datum, Kalenderwoche | Zeitserver (NTP) |
+| **Uhrzeit und Datum** | Große Uhr mit Sekunden, Wochentag, Datum, Kalenderwoche; wahlweise analog im Stil einer Bahnhofsuhr mit rotem Sekundenzeiger, darunter Wochentag und Datum | Zeitserver (NTP) |
 | **DSL-Leitung** | Synchronisierte Leitungsgeschwindigkeit im Down- und Upload | FRITZ!Box (UPnP, ohne Passwort) |
 | **Internet** | Latenz in Millisekunden mit Verlauf der letzten 15 Minuten, letzter Ausfall, Dauer der aktuellen Verbindung | FRITZ!Box (UPnP) und eigene Messung |
 | **Wetter (Übersicht)** | Alles zum Wetter auf einer Seite mit blauem Verlauf: Temperatur, Symbol, Beschreibung, gefühlte Temperatur, Wind, Tageshöchst- und Tiefstwert, Regenwahrscheinlichkeit und die nächsten vier Tage als Kacheln | [Open-Meteo](https://open-meteo.com) |
@@ -34,10 +34,13 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 
 Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eigene Anzeigedauer, und die Reihenfolge ist frei wählbar.
 
+Seit Version 1.5 haben alle Seiten den blauen Farbverlauf der Wetter-Übersicht. Nur der Bilderrahmen zeigt Fotos weiter auf Schwarz, und der QR-Code bleibt auf Weiß, damit er sich gut scannen lässt.
+
 Seit Version 1.4 ersetzt die **Wetter-Übersicht** die Seiten „Wetter aktuell“ und „3-Tage-Vorhersage“: Beim ersten Start nach dem Update ist sie eingeschaltet (12 Sekunden), die beiden alten Seiten sind aus. Wer sie lieber einzeln möchte, schaltet sie in der Weboberfläche wieder ein.
 
 <p>
 <img src="docs/bilder/touch-clock.png" alt="Uhrzeit" width="260">
+<img src="docs/bilder/touch-clock-analog.png" alt="Uhrzeit analog (Bahnhofsuhr)" width="260">
 <img src="docs/bilder/touch-wetter.png" alt="Wetter (Übersicht)" width="260">
 <img src="docs/bilder/touch-now.png" alt="Wetter aktuell" width="260">
 <img src="docs/bilder/touch-dep.png" alt="Abfahrten" width="260">
@@ -99,7 +102,7 @@ Erreichbar unter **http://jade-touch.local** (oder über die IP-Adresse auf der 
 
 - **Live-Ansicht** des Displays mit Seitenpunkten und Vorlesen-Taste
 - **Seiten** ein- und ausschalten, jede mit eigener **Anzeigedauer**, Reihenfolge per Griff ≡ verschieben
-- **Anzeige:** Ausrichtung (Querformat oder Hochformat, jeweils auch um 180° gedreht, wirkt sofort; im Hochformat „USB-C unten“ lässt sich das Display über einen kurzen USB-C-Adapter direkt auf eine Powerbank stecken) und Helligkeit
+- **Anzeige:** Ausrichtung (Querformat oder Hochformat, jeweils auch um 180° gedreht, wirkt sofort; im Hochformat „USB-C unten“ lässt sich das Display über einen kurzen USB-C-Adapter direkt auf eine Powerbank stecken), Uhr (digital oder analog als Bahnhofsuhr) und Helligkeit
 - **Standby** mit Durchläufen, Mikrofon-Empfindlichkeit und Live-Pegel
 - **Vorlesen:** automatisch vorlesen, Lautstärke, Sprechtempo, Probehören
 - **Bilderrahmen:** Belegung der Speicherkarte, „Fotos hinzufügen“ öffnet auf dem Handy die Fotomediathek (mehrere auf einmal). Der Browser verkleinert jedes Foto vor dem Hochladen auf 640 Pixel Kantenlänge, dreht es richtig herum und speichert es als JPEG; aus Fotos von 3 MB werden so etwa 60 KB. JADE Touch legt sie fortlaufend nummeriert ab (`032.jpg`, `033.jpg` …). Darunter Vorschaubilder aller Fotos mit Löschtaste; blau umrandet ist das, das als Nächstes kommt.
@@ -298,7 +301,7 @@ Wie bei JADE (`/`, `/api/state`, `/api/config`, `/wifi`), dazu:
 | `/api/restart` | POST | JADE Touch neu starten (Einstellungen bleiben erhalten) |
 | `/api/mic` | GET | Lautester Mikrofonpegel seit der letzten Abfrage in dB, Weckschwelle, Standby-Zustand (`{"l":-73,"t":-51,"s":1}`) |
 
-Zusätzliche Felder für `/api/config`: `tts` (Adresse des optionalen Sprachdienstes, leer = Google-Stimme), `voice` (z. B. `de-DE-TanjaNeural`), `vol` (Lautstärke 0–100), `auto` (Seiten automatisch vorlesen, `1`/`0`), `fb` (Google-Stimme, wenn der Sprachdienst nicht erreichbar ist, `1`/`0`), `sby` (Standby, `1`/`0`), `cyc` (Durchläufe bis Standby, 1–10), `sens` (Mikrofon-Empfindlichkeit 0–10), `alarm` (Warnton bei Eilmeldungen, `1`/`0`), `alertRead` (Eilmeldungen und Warnungen nach dem Ton vorlesen, `1`/`0`), `rate` (Sprechtempo der Google-Stimme in Prozent, 100–150), `alarmVol` (Lautstärke von Warnton und Sirene: `0` leise, `1` mittel, `2` laut), `orient` (Ausrichtung: `0` Querformat, `1` Querformat gedreht, `2` Hochformat mit USB-C oben, `3` Hochformat mit USB-C unten), `qs` (Aktien und ETFs als JSON, `[{"n":"SAP","s":"SAP.DE"}, …]`, erst drei Aktien, dann drei ETFs), `ninaArs` (Regionalschlüssel des Kreises, 5 oder 12 Ziffern, z. B. `05315` für Köln) mit `ninaName`, `ninaAlarm` (Sirene, `1`/`0`), `ninaDwd` (Unwetterwarnungen, `1`/`0`).
+Zusätzliche Felder für `/api/config`: `tts` (Adresse des optionalen Sprachdienstes, leer = Google-Stimme), `voice` (z. B. `de-DE-TanjaNeural`), `vol` (Lautstärke 0–100), `auto` (Seiten automatisch vorlesen, `1`/`0`), `fb` (Google-Stimme, wenn der Sprachdienst nicht erreichbar ist, `1`/`0`), `sby` (Standby, `1`/`0`), `cyc` (Durchläufe bis Standby, 1–10), `sens` (Mikrofon-Empfindlichkeit 0–10), `alarm` (Warnton bei Eilmeldungen, `1`/`0`), `alertRead` (Eilmeldungen und Warnungen nach dem Ton vorlesen, `1`/`0`), `rate` (Sprechtempo der Google-Stimme in Prozent, 100–150), `alarmVol` (Lautstärke von Warnton und Sirene: `0` leise, `1` mittel, `2` laut), `orient` (Ausrichtung: `0` Querformat, `1` Querformat gedreht, `2` Hochformat mit USB-C oben, `3` Hochformat mit USB-C unten), `analog` (Uhr analog, `1`/`0`), `qs` (Aktien und ETFs als JSON, `[{"n":"SAP","s":"SAP.DE"}, …]`, erst drei Aktien, dann drei ETFs), `ninaArs` (Regionalschlüssel des Kreises, 5 oder 12 Ziffern, z. B. `05315` für Köln) mit `ninaName`, `ninaAlarm` (Sirene, `1`/`0`), `ninaDwd` (Unwetterwarnungen, `1`/`0`).
 
 ```bash
 curl -d 'text=Der Kaffee ist fertig.' http://jade-touch.local/api/speak

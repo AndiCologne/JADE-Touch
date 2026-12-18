@@ -123,6 +123,7 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 <h2>Anzeige</h2>
 <div class="group">
   <label class="row"><span class="t">Ausrichtung</span><select class="f" id="orient"><option value="0">Querformat</option><option value="1">Querformat, gedreht</option><option value="2">Hochformat, USB-C oben</option><option value="3">Hochformat, USB-C unten</option></select></label>
+  <label class="row"><span class="t">Uhr</span><select class="f" id="analog"><option value="0">Digital</option><option value="1">Analog (Bahnhofsuhr)</option></select></label>
   <div class="row slider">
     <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v1M12 20v1M3 12h1M20 12h1M5.6 5.6l.7.7M17.7 17.7l.7.7M5.6 18.4l.7-.7M17.7 6.3l.7-.7"/></g></svg>
     <input id="br" type="range" min="0" max="255" aria-label="Helligkeit">
@@ -330,7 +331,7 @@ function render(){
   setVal('#place',st.cfg.place);setVal('#router',st.cfg.router);
   setVal('#lat',st.cfg.lat.replace('.',','));setVal('#lon',st.cfg.lon.replace('.',','));
   if(document.activeElement!==$('#br')){$('#br').value=st.cfg.br;paintRange()}
-  setVal('#orient',st.cfg.orient);$('.device').classList.toggle('pt',st.cfg.orient>=2);
+  setVal('#orient',st.cfg.orient);setVal('#analog',st.cfg.analog?1:0);$('.device').classList.toggle('pt',st.cfg.orient>=2);
   $('#ssid').textContent=st.sys.ssid;$('#rssi').textContent=signal(st.sys.rssi);$('#ip').textContent=st.sys.ip;
   $('#up').textContent=uptime(st.sys.up);$('#heap').textContent=(st.sys.heap/1024).toFixed(1).replace('.',',')+' KB';
   $('#net').textContent=st.sys.ip;
@@ -527,6 +528,7 @@ $('#auto').onchange=()=>save({auto:$('#auto').checked?1:0},$('#auto').checked?'A
 async function speakReq(o,msg){try{const r=await fetch('/api/speak',{method:'POST',body:new URLSearchParams(o)});if(!r.ok)throw 0;toast(msg);setTimeout(load,600)}catch(e){toast('Display nicht erreichbar')}}
 $('#try').onclick=()=>speakReq({text:'Hallo, ich bin JADE. So klinge ich, wenn ich dir eine Seite vorlese.'},'Probe wird abgespielt');
 $('#readNow').onclick=()=>speakReq({},'Vorlesen');
+$('#analog').onchange=()=>save({analog:$('#analog').value},'Uhr: '+$('#analog').selectedOptions[0].text);
 $('#orient').onchange=()=>{$('.device').classList.toggle('pt',$('#orient').value>=2);save({orient:$('#orient').value},'Ausrichtung: '+$('#orient').selectedOptions[0].text)};
 $('#br').onchange=()=>save({br:$('#br').value},'Helligkeit gespeichert');
 $('#nb').oninput=paintRange;

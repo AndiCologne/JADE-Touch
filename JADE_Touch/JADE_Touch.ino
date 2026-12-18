@@ -104,7 +104,7 @@ bool PT = false;                            // portrait
 extern int FOOT_Y;                          // top of the footer (dots, button), see setOrientation
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.4";
+const char *FW_VERSION = "1.5";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -149,12 +149,13 @@ const char *const VOICE_ID[] = {"de-DE-TanjaNeural", "en-US-AvaMultilingualNeura
 const char *const VOICE_NAME[] = {"Tanja", "Ava (mehrsprachig)", "Emma (mehrsprachig)", "Ingrid (Österreich)", "Leni (Schweiz)"};
 const int VOICE_N = 5;
 
-// ---------------- colours and fonts (dark iOS style) ----------------
-const uint32_t C_BG = 0x000000, C_LBL = 0xFFFFFF, C_SEC = 0x8E8E93, C_TER = 0x48484A, C_CELL = 0x1C1C1E, C_CELL2 = 0x2C2C2E,
-               C_BLUE = 0x0A84FF, C_GREEN = 0x30D158, C_RED = 0xFF453A, C_YELLOW = 0xFFD60A, C_ORANGE = 0xFF9F0A,
-               C_CLOUD = 0xD1D1D6, C_MOON = 0xE5E5EA;
-// weather overview: blue gradient instead of black
-const uint32_t C_WX_TOP = 0x122C5C, C_WX_BOT = 0x264A84, C_WX_TILE = 0x34598F, C_WX_SEC = 0xBED2F0, C_WX_TXT = 0xD2E1F5, C_WX_RAIN = 0x78BEFF;
+// ---------------- colours and fonts (iOS weather style: blue gradient) ----------------
+// C_TOP/C_BOT: the background gradient from top to bottom (bgAt(y)), C_INK: dark text on light badges and the photo backdrop,
+// C_SEC/C_TXT: secondary text, C_TER: inactive marks, C_CELL: tiles, C_CELL2: lines and the button,
+// C_BLUE: filled accents (button while speaking, progress), C_SKY: accents drawn on the gradient (rain, X, waves)
+const uint32_t C_TOP = 0x122C5C, C_BOT = 0x264A84, C_INK = 0x000000, C_LBL = 0xFFFFFF, C_SEC = 0xBED2F0, C_TXT = 0xD2E1F5,
+               C_TER = 0x5C7EB4, C_CELL = 0x34598F, C_CELL2 = 0x46699E, C_BLUE = 0x0A84FF, C_SKY = 0x78BEFF, C_GREEN = 0x30D158,
+               C_RED = 0xFF453A, C_YELLOW = 0xFFD60A, C_ORANGE = 0xFF9F0A, C_CLOUD = 0xD1D1D6, C_MOON = 0xE5E5EA;
 static const lgfx::U8g2font fR11(u8g2_font_fur11_tf), fR14(u8g2_font_fur14_tf), fR17(u8g2_font_fur17_tf), fR20(u8g2_font_fur20_tf),
     fB11(u8g2_font_fub11_tf), fB14(u8g2_font_fub14_tf), fB17(u8g2_font_fub17_tf), fB20(u8g2_font_fub20_tf), fB25(u8g2_font_fub25_tf),
     fB30(u8g2_font_fub30_tf), fB35(u8g2_font_fub35_tf), fB42(u8g2_font_fub42_tf), fN49(u8g2_font_fub49_tn),
@@ -188,6 +189,7 @@ struct Config {
   bool alarm = true;                 // rising warning tone for breaking news (never at night)
   bool alertRead = true;             // read breaking news and NINA warnings aloud after the tone
   uint8_t orient = 0;                // 0 landscape, 1 landscape turned, 2 portrait, 3 portrait turned
+  bool analog = false;               // page "Uhrzeit und Datum": station clock instead of digits
   uint8_t alarmVol = 1;              // loudness of warning tone and siren: 0 quiet, 1 medium, 2 loud
   String sym[LIST_N], symName[LIST_N];  // shares (0..2) and ETFs (3..5)
   String ninaArs = "053150000000";   // official regional key of the district (Köln)
@@ -292,6 +294,7 @@ void loadConfig() {
   cfg.alertRead = d["alertRead"] | cfg.alertRead;
   cfg.alarmVol = min(2, (int)(d["alarmVol"] | (int)cfg.alarmVol));
   cfg.orient = min(3, (int)(d["orient"] | (int)cfg.orient));
+  cfg.analog = d["analog"] | cfg.analog;
   cfg.rate = constrain((int)(d["rate"] | (int)cfg.rate), 100, 150);
   for (int i = 0; i < LIST_N && i < (int)d["qs"].size(); i++) {
     String sy = d["qs"][i]["s"] | "";
@@ -316,7 +319,7 @@ void saveConfig() {
   d["depTitle"] = cfg.depTitle;
   d["wStreet"] = cfg.wStreet; d["wNo"] = cfg.wNo; d["wAdd"] = cfg.wAdd; d["wLabel"] = cfg.wLabel;
   d["tts"] = cfg.tts; d["voice"] = cfg.voice; d["vol"] = cfg.vol; d["autoRead"] = cfg.autoRead; d["fallback"] = cfg.fallback;
-  d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm; d["alertRead"] = cfg.alertRead; d["rate"] = cfg.rate; d["alarmVol"] = cfg.alarmVol; d["orient"] = cfg.orient;
+  d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm; d["alertRead"] = cfg.alertRead; d["rate"] = cfg.rate; d["alarmVol"] = cfg.alarmVol; d["orient"] = cfg.orient; d["analog"] = cfg.analog;
   for (int i = 0; i < LIST_N; i++) { d["qs"][i]["s"] = cfg.sym[i]; d["qs"][i]["n"] = cfg.symName[i]; }
   d["ninaArs"] = cfg.ninaArs; d["ninaName"] = cfg.ninaName; d["ninaAlarm"] = cfg.ninaAlarm; d["ninaDwd"] = cfg.ninaDwd;
   String s;
@@ -1822,6 +1825,18 @@ void micTask(void *) {
 // ---------------- drawing helpers ----------------
 int sc(float v, float s) { return (int)lroundf(v * s); }
 
+uint32_t mixCol(uint32_t a, uint32_t b, float t) {
+  int r = ((a >> 16) & 255) + lroundf((((b >> 16) & 255) - (int)((a >> 16) & 255)) * t);
+  int g = ((a >> 8) & 255) + lroundf((((b >> 8) & 255) - (int)((a >> 8) & 255)) * t);
+  int c = (a & 255) + lroundf(((b & 255) - (int)(a & 255)) * t);
+  return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)c;
+}
+uint32_t bgAt(int y) { return mixCol(C_TOP, C_BOT, constrain((float)y / (H - 1), 0.0f, 1.0f)); }  // background colour in row y
+void fillBg(LGFX_Sprite *s) { for (int y = 0; y < H; y++) s->drawFastHLine(0, y, W, bgAt(y)); }
+// C_AUTO as a colour behind something: the background gradient at that height
+const uint32_t C_AUTO = 0xFFFFFFFF;
+uint32_t under(uint32_t c, int y) { return c == C_AUTO ? bgAt(y) : c; }
+
 void txt(const String &s, int x, int y, const lgfx::IFont *f, uint32_t col, textdatum_t d = textdatum_t::baseline_left) {
   G->setFont(f);
   G->setTextColor(col);
@@ -1843,14 +1858,14 @@ void noData(const String &err) {
   txtC(err.length() ? err : String("wird geladen ..."), XC, 142 + DY, &fR14, C_SEC);
 }
 
-void ring(int x, int y, int r, int t, uint32_t col, uint32_t bg = C_BG) {  // degree sign etc.
+void ring(int x, int y, int r, int t, uint32_t col, uint32_t bg = C_AUTO) {  // degree sign etc.
   G->fillSmoothCircle(x, y, r, col);
-  G->fillSmoothCircle(x, y, r - t, bg);
+  G->fillSmoothCircle(x, y, r - t, under(bg, y));
 }
 
 // SF-Symbols-like weather glyphs, base grid 16 x 16, scaled by s.
 // ICON_BG: colour behind the icon (for the cut-outs), ICON_RAIN: colour of the rain strokes
-uint32_t ICON_BG = C_BG, ICON_RAIN = C_BLUE;
+uint32_t ICON_BG = C_AUTO, ICON_RAIN = C_SKY;
 void cloud(int x, int y, float s, int pad, uint32_t col) {
   G->fillSmoothCircle(x + sc(4, s), y + sc(7, s), sc(3, s) + pad, col);
   G->fillSmoothCircle(x + sc(8.5, s), y + sc(4.5, s), sc(4.5, s) + pad, col);
@@ -1871,7 +1886,7 @@ void sun(int cx, int cy, float s) {
 void moon(int cx, int cy, float s) {
   int r = sc(4.5, s);
   G->fillSmoothCircle(cx, cy, r, C_MOON);
-  G->fillSmoothCircle(cx + sc(2.5, s), cy - sc(2, s), r, ICON_BG);
+  G->fillSmoothCircle(cx + sc(2.5, s), cy - sc(2, s), r, under(ICON_BG, cy));
 }
 
 void weatherIcon(int x, int y, float s, int code, bool day) {
@@ -1884,7 +1899,7 @@ void weatherIcon(int x, int y, float s, int code, bool day) {
   }
   if (code == 2) {  // sun behind cloud
     if (day) sun(x + sc(5.5, s), y + sc(5, s), s * 0.8f); else moon(x + sc(6, s), y + sc(5, s), s * 0.75f);
-    cloud(x + sc(2, s), y + sc(4, s), s * 0.85f, max(2, sc(0.6, s)), ICON_BG);
+    cloud(x + sc(2, s), y + sc(4, s), s * 0.85f, max(2, sc(0.6, s)), under(ICON_BG, y + sc(9, s)));
     cloud(x + sc(2, s), y + sc(4, s), s * 0.85f, 0, C_CLOUD);
     return;
   }
@@ -1922,7 +1937,7 @@ void drop(int x, int y, uint32_t col) {  // 10 x 14 px raindrop
 
 // ---------------- pages ----------------
 void rateRow(int base, bool up, float mbit) {
-  arrowGlyph(14, base, up, up ? C_GREEN : C_BLUE);
+  arrowGlyph(14, base, up, up ? C_GREEN : C_SKY);
   String v = fmtNum(mbit, 1, false);
   txt(v, 54, base, &fB42, C_LBL);
   int ux = 54 + tw(v, &fB42) + 10;
@@ -1954,58 +1969,48 @@ void pageNow() {
 }
 
 // ---- weather overview: current weather, details and the next four days on a blue gradient ----
-uint32_t mixCol(uint32_t a, uint32_t b, float t) {
-  int r = ((a >> 16) & 255) + lroundf((((b >> 16) & 255) - (int)((a >> 16) & 255)) * t);
-  int g = ((a >> 8) & 255) + lroundf((((b >> 8) & 255) - (int)((a >> 8) & 255)) * t);
-  int c = (a & 255) + lroundf(((b & 255) - (int)(a & 255)) * t);
-  return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)c;
-}
-uint32_t wxBg(int y) { return mixCol(C_WX_TOP, C_WX_BOT, constrain((float)y / (H - 1), 0.0f, 1.0f)); }
 
 // first font of the list in which s fits into w pixels (else the last one)
 const lgfx::IFont *fitFont(const String &s, int w, const lgfx::IFont *a, const lgfx::IFont *b) { return tw(s, a) <= w ? a : b; }
 
 void wxTile(int x, int y, int w, int h, int day) {
-  G->fillSmoothRoundRect(x, y, w, h, 8, C_WX_TILE);
-  ICON_BG = C_WX_TILE;
+  G->fillSmoothRoundRect(x, y, w, h, 8, C_CELL);
+  ICON_BG = C_CELL;
   struct tm d;
   localtime_r(&wx.dayT[day], &d);
   String name = WDAY[d.tm_wday], hi = deg(wx.dayHi[day]), lo = deg(wx.dayLo[day]);
   // icon left, day name above the high, the low beside it (if there is room)
   weatherIcon(x + 5, y + (h - 24) / 2 - 1, 1.5f, wx.dayCode[day], true);
   int tx = x + 33;
-  txt(name, tx, y + (PT ? 15 : 17), &fB11, C_WX_SEC);
+  txt(name, tx, y + (PT ? 15 : 17), &fB11, C_SEC);
   const lgfx::IFont *fh = fitFont(hi, x + w - 4 - tx, &fB14, &fB11);
   int yb = y + (PT ? 32 : 35);
   txt(hi, tx, yb, fh, C_LBL);
   int lx = tx + tw(hi, fh) + 6;
-  if (lx + tw(lo, &fR14) <= x + w - 6) txt(lo, lx, yb, &fR14, C_WX_SEC);
+  if (lx + tw(lo, &fR14) <= x + w - 6) txt(lo, lx, yb, &fR14, C_SEC);
 }
 
 void pageWx() {
-  for (int y = 0; y < H; y++) G->drawFastHLine(0, y, W, wxBg(y));  // the footer is drawn on top of it
   String clk = clockValid() ? hhmm(time(nullptr)) : String("--:--");
   txt(cfg.place, 14, 28, &fB17, C_LBL);
-  if (tw(cfg.place, &fB17) + 12 + tw(clk, &fR17) <= LW) txtR(clk, XR, 28, &fR17, C_WX_SEC);
+  if (tw(cfg.place, &fB17) + 12 + tw(clk, &fR17) <= LW) txtR(clk, XR, 28, &fR17, C_SEC);
   if (clockValid()) {
     time_t now = time(nullptr);
     struct tm t;
     localtime_r(&now, &t);
-    txt(String(WDAY_LONG[t.tm_wday]) + ", " + t.tm_mday + ". " + MONTH[t.tm_mon], 14, PT ? 50 : 46, &fR11, C_WX_SEC);
+    txt(String(WDAY_LONG[t.tm_wday]) + ", " + t.tm_mday + ". " + MONTH[t.tm_mon], 14, PT ? 50 : 46, &fR11, C_SEC);
   }
   if (!wx.has) {
     txtC("Keine Daten", XC, 112 + DY, &fB20, C_LBL);
-    txtC(wx.err.length() ? wx.err : String("wird geladen ..."), XC, 142 + DY, &fR14, C_WX_SEC);
+    txtC(wx.err.length() ? wx.err : String("wird geladen ..."), XC, 142 + DY, &fR14, C_SEC);
     return;
   }
-  ICON_RAIN = C_WX_RAIN;
   // current weather: icon left, big temperature right of it
   int iy = PT ? 62 : 54, tx = PT ? 96 : 104, tb = PT ? 112 : 104;
-  ICON_BG = wxBg(iy + 32);
   weatherIcon(14, iy, 4.0f, wx.code, wx.isDay);
   String v = String(lroundf(wx.temp));
   txt(v, tx, tb, &fN49, C_LBL);
-  ring(tx + tw(v, &fN49) + 10, tb - 42, 7, 3, C_LBL, wxBg(tb - 42));
+  ring(tx + tw(v, &fN49) + 10, tb - 42, 7, 3, C_LBL);
   String wt = weatherText(wx.code), feel = "gefühlt " + deg(wx.feel);
   String rain = wx.dayPop[0] >= 10 ? "Regen " + String(wx.dayPop[0]) + " %" : String("");
   String wind = "Wind " + String(lroundf(wx.wind)) + " km/h";
@@ -2013,16 +2018,16 @@ void pageWx() {
   if (PT) {
     txt(wt, 14, 150, fitFont(wt, LW, &fB17, &fB14), C_LBL);
     String l1 = feel + "   " + hilo, l2 = rain.length() ? rain + "   " + wind : wind;
-    txt(l1, 14, 172, fitFont(l1, LW, &fR14, &fR11), C_WX_TXT);
-    txt(l2, 14, 192, fitFont(l2, LW, &fR14, &fR11), C_WX_SEC);
+    txt(l1, 14, 172, fitFont(l1, LW, &fR14, &fR11), C_TXT);
+    txt(l2, 14, 192, fitFont(l2, LW, &fR14, &fR11), C_SEC);
   } else {
     txt(wt, tx + 2, 128, fitFont(wt, XR - tx - 2, &fB14, &fB11), C_LBL);
     // "gefühlt" and wind right-aligned beside the temperature, if the temperature leaves room
     int colW = max(tw(feel, &fR14), tw(wind, &fR14));
     bool side = tx + tw(v, &fN49) + 30 <= XR - colW;
     if (side) {
-      txtR(feel, XR, 78, &fR14, C_WX_TXT);
-      txtR(wind, XR, 100, &fR14, C_WX_SEC);
+      txtR(feel, XR, 78, &fR14, C_TXT);
+      txtR(wind, XR, 100, &fR14, C_SEC);
     }
     String line = hilo;
     if (rain.length()) line += "   " + rain;
@@ -2030,7 +2035,7 @@ void pageWx() {
       if (tw(line + "   " + feel, &fR11) <= LW) line += "   " + feel;
       if (tw(line + "   " + wind, &fR11) <= LW) line += "   " + wind;
     }
-    txt(line, 14, 148, &fR11, C_WX_SEC);
+    txt(line, 14, 148, &fR11, C_SEC);
   }
   // the next four days as tiles: landscape in a row, portrait 2 x 2
   if (PT) {
@@ -2040,7 +2045,7 @@ void pageWx() {
     int w = (LW - 3 * 6) / 4, h = 42, y0 = 156;
     for (int i = 0; i < 4; i++) wxTile(14 + i * (w + 6), y0, w, h, i + 1);
   }
-  ICON_BG = C_BG; ICON_RAIN = C_BLUE;
+  ICON_BG = C_AUTO;
 }
 
 void pageDays() {
@@ -2067,8 +2072,8 @@ void pageDays() {
     if (wx.dayPop[i] >= 10) {
       String p = String(wx.dayPop[i]) + " %";
       int w = tw(p, &fR14), px = cx - (w + 16) / 2;
-      drop(px, yPop, C_BLUE);
-      txt(p, px + 16, yPop + 15, &fR14, C_BLUE);
+      drop(px, yPop, C_SKY);
+      txt(p, px + 16, yPop + 15, &fR14, C_SKY);
     }
   }
 }
@@ -2082,7 +2087,7 @@ void rainBars(int x0, int y1, int w, int h) {
   for (int i = 0; i < N && c + i < wx.rainN; i++) {
     int v = wx.rain[c + i];
     int bh = v ? max(3, min(h, v * h / 30)) : 1;  // 3 mm per 15 min fills the chart
-    G->fillRect(x0 + i * bw, y1 - bh, bw - 2, bh, v ? C_BLUE : C_TER);
+    G->fillRect(x0 + i * bw, y1 - bh, bw - 2, bh, v ? C_SKY : C_TER);
   }
   txt("jetzt", x0, y1 + 14, &fR11, C_SEC);
   txtR("+6 Std.", x0 + w - 2, y1 + 14, &fR11, C_SEC);
@@ -2141,7 +2146,7 @@ void pageDep() {
     String ln = s.line.length() ? s.line : String("?");
     int bw = max(40, tw(ln, &fB20) + 14);
     G->fillSmoothRoundRect(14, base - 26, bw, 34, 6, C_LBL);
-    txtC(ln, 14 + bw / 2, base, &fB20, C_BG);
+    txtC(ln, 14 + bw / 2, base, &fB20, C_INK);
     time_t t[2];
     int n = depTimes(i, t, 2);
     String t1 = n ? hhmm(t[0]) : String(deps[i].has ? "-" : "?"), t2 = n > 1 ? hhmm(t[1]) : String("");
@@ -2177,8 +2182,8 @@ void binGlyph(int x, int base, uint32_t col) {  // 22 x 28 px waste bin
   G->fillRect(x + 7, top, 8, 3, col);                     // handle
   G->fillSmoothRoundRect(x, top + 3, 22, 5, 2, col);      // lid
   G->fillSmoothRoundRect(x + 2, top + 9, 18, 19, 3, col); // body
-  G->fillRect(x + 7, top + 12, 2, 12, C_BG);
-  G->fillRect(x + 13, top + 12, 2, 12, C_BG);
+  G->fillRect(x + 7, top + 12, 2, 12, bgAt(top + 18));
+  G->fillRect(x + 13, top + 12, 2, 12, bgAt(top + 18));
 }
 
 void pageWaste() {
@@ -2189,7 +2194,7 @@ void pageWaste() {
     return;
   }
   if (!waste.has) return noData(waste.err);
-  const uint32_t BIN_COL[WASTE_N] = {0x8E8E93, C_YELLOW, C_BLUE};
+  const uint32_t BIN_COL[WASTE_N] = {0x8E8E93, C_YELLOW, C_SKY};
   for (int k = 0; k < WASTE_N; k++) {
     int base = PT ? 78 + k * 76 : 86 + k * 50;
     binGlyph(14, base, BIN_COL[k]);
@@ -2199,11 +2204,11 @@ void pageWaste() {
     int w = tw(t, &fB20);
     bool soon = day && day - today() <= 1;  // today / tomorrow: pill as a reminder
     if (PT) {  // portrait: the date below the name
-      if (soon) { G->fillSmoothRoundRect(40, base + 4, w + 20, 34, 17, C_ORANGE); txt(t, 50, base + 29, &fB20, C_BG); }
+      if (soon) { G->fillSmoothRoundRect(40, base + 4, w + 20, 34, 17, C_ORANGE); txt(t, 50, base + 29, &fB20, C_INK); }
       else txt(t, 48, base + 30, &fB20, C_LBL);
     } else if (soon) {
       G->fillSmoothRoundRect(XR - w - 20, base - 30, w + 20, 34, 17, C_ORANGE);
-      txtR(t, XR - 10, base - 5, &fB20, C_BG);
+      txtR(t, XR - 10, base - 5, &fB20, C_INK);
     } else txtR(t, XR, base - 4, &fB20, C_LBL);
   }
 }
@@ -2409,7 +2414,7 @@ void pageNina() {
   String badge = r == 4 ? "AKUTE GEFAHR" : r >= 2 ? "WARNUNG" : "HINWEIS";
   int w = tw(badge, &fB14) + 20;
   G->fillSmoothRoundRect(14, 10, w, 26, 7, col);
-  txt(badge, 24, 29, &fB14, r >= 3 ? C_LBL : C_BG);
+  txt(badge, 24, 29, &fB14, r >= 3 ? C_LBL : C_INK);
   if (!nina.active) { txtC("Keine Warnung", XC, 120 + DY, &fB20, C_SEC); return; }
   String right = detailPage == P_NINA ? partLabel(nina.text) : nina.time;
   if (nina.n > 1) right = "+" + String(nina.n - 1) + "   " + right;
@@ -2545,7 +2550,7 @@ void promiPhoto(int k, int i, int x, int y, int w, int h) {
     for (int yy = 0; yy < r; yy++)
       for (int xx = 0; xx < r; xx++) {
         int px = c & 1 ? cx + xx : cx - xx, py = c & 2 ? cy + yy : cy - yy;
-        if (xx * xx + yy * yy > r * r) G->drawPixel(px, py, C_BG);
+        if (xx * xx + yy * yy > r * r) G->drawPixel(px, py, bgAt(py));
       }
   }
 }
@@ -2612,7 +2617,7 @@ void pagePhoto() {
       frame.setColorDepth(16);
       if (!frame.createSprite(w, h)) { frameKey = -1; return; }
     }
-    frame.fillScreen(C_BG);
+    frame.fillScreen(C_INK);
     uint8_t *buf = nullptr;
     size_t len = 0;
     File f = SD_MMC.open(String(PHOTO_DIR) + "/" + photos[k]);
@@ -2779,7 +2784,7 @@ void tttBoard(const int8_t *b, int x0, int y0, int c, int line) {
   }
   for (int i = 0; i < 9; i++) {
     int cx = x0 + (i % 3) * c + c / 2, cy = y0 + (i / 3) * c + c / 2;
-    if (b[i] == 1) tttX(cx, cy, c * 27 / 100, C_BLUE);
+    if (b[i] == 1) tttX(cx, cy, c * 27 / 100, C_SKY);
     else if (b[i] == 2) ring(cx, cy, c * 31 / 100, max(3, c * 9 / 100), C_ORANGE);
   }
   if (line >= 0) {
@@ -2835,7 +2840,7 @@ void pageTtt() {
   int x0, y0, c;
   tttGeom(x0, y0, c);
   String st = ttt.result ? String("") : ttt.turn == 1 ? String("Du bist dran") : ttt.think;
-  uint32_t scol = ttt.turn == 1 ? C_BLUE : C_ORANGE;
+  uint32_t scol = ttt.turn == 1 ? C_SKY : C_ORANGE;
   header("Tic-Tac-Toe");
   if (PT) {
     txtC(st, XC, 52, &fR14, scol);
@@ -2853,6 +2858,34 @@ void pageTtt() {
   if (ttt.result && (ttt.overlay || millis() - ttt.endAt > 1800)) tttOverlay();
 }
 
+// ---- analog clock in the style of a station clock: white face, black bars, red second hand with a disc ----
+const uint32_t C_FACE = 0xFFFFFF, C_HAND = 0x141414, C_SECHAND = 0xD8141E, C_RIM = 0xC9D3E0;
+
+// a bar from fraction a to fraction e of the radius r in the direction of angle deg (0 = 12 o'clock, clockwise),
+// half widths w0 at the start and w1 at the end
+void clockBar(int cx, int cy, int r, float deg, float a, float e, float w0, float w1, uint32_t col) {
+  float t = deg * PI / 180, sx = sinf(t), sy = -cosf(t);
+  G->drawWedgeLine(cx + lroundf(sx * a * r), cy + lroundf(sy * a * r), cx + lroundf(sx * e * r), cy + lroundf(sy * e * r),
+                   w0 * r, w1 * r, col);
+}
+
+void analogClock(int cx, int cy, int r, const struct tm &l) {
+  G->fillSmoothCircle(cx, cy, r + max(3, r / 22), C_RIM);  // light metal rim
+  G->fillSmoothCircle(cx, cy, r, C_FACE);
+  for (int m = 0; m < 60; m++) {
+    if (m % 5) clockBar(cx, cy, r, m * 6, 0.83f, 0.93f, 0.013f, 0.013f, C_HAND);  // minutes: thin and short
+    else clockBar(cx, cy, r, m * 6, 0.66f, 0.93f, 0.037f, 0.037f, C_HAND);        // hours: broad and long
+  }
+  // the minute hand jumps from minute to minute, the hour hand moves on with it
+  clockBar(cx, cy, r, (l.tm_hour % 12) * 30 + l.tm_min * 0.5f, -0.22f, 0.62f, 0.056f, 0.046f, C_HAND);
+  clockBar(cx, cy, r, l.tm_min * 6, -0.22f, 0.90f, 0.046f, 0.034f, C_HAND);
+  // second hand: thin red bar with the red disc near its tip
+  float sd = l.tm_sec * 6, t = sd * PI / 180;
+  clockBar(cx, cy, r, sd, -0.30f, 0.62f, 0.012f, 0.012f, C_SECHAND);
+  G->fillSmoothCircle(cx + lroundf(sinf(t) * 0.62f * r), cy - lroundf(cosf(t) * 0.62f * r), max(4, sc(0.095f, r)), C_SECHAND);
+  G->fillSmoothCircle(cx, cy, max(2, sc(0.028f, r)), C_SECHAND);
+}
+
 void pageClock() {
   if (!clockValid()) {
     txtC("Uhrzeit", XC, 112 + DY, &fB20, C_LBL);
@@ -2862,6 +2895,15 @@ void pageClock() {
   time_t now = time(nullptr);
   struct tm l;
   localtime_r(&now, &l);
+  if (cfg.analog) {  // station clock, below it the weekday and the date
+    String date = String(WDAY_LONG[l.tm_wday]) + ", " + l.tm_mday + ". " + MONTH[l.tm_mon];
+    const lgfx::IFont *df = PT ? &fB20 : &fB17;  // "Donnerstag, 30. September" needs a smaller font in portrait
+    if (tw(date, df) > LW) df = &fB17;
+    if (tw(date, df) > LW) df = &fB14;
+    if (PT) { analogClock(XC, 124, 102, l); txtC(date, XC, 262, df, C_LBL); }
+    else { analogClock(XC, 92, 80, l); txtC(date, XC, 196, df, C_LBL); }
+    return;
+  }
   char hm[6], ss[3];
   strftime(hm, sizeof hm, "%H:%M", &l);
   strftime(ss, sizeof ss, "%S", &l);
@@ -2911,7 +2953,7 @@ void pageSun() {
   if (!tomorrow && now >= rise) {
     float f = float(now - rise) / float(set - rise), r = f * PI;
     int sx = cx - lroundf(rx * cos(r)), sy = hy - lroundf(ry * sin(r));
-    G->fillSmoothCircle(sx, sy, 18, C_BG);
+    G->fillSmoothCircle(sx, sy, 18, bgAt(sy));
     sun(sx, sy, 4.0f);
   }
   String r1 = hhmm(rise), s1 = hhmm(set);
@@ -3052,21 +3094,22 @@ void footer(int page) {
     speakerGlyph(BTN_X + 14, BTN_Y + 15, C_LBL, false);
     G->drawWideLine(BTN_X + 29, BTN_Y + 10, BTN_X + 37, BTN_Y + 20, 1.2f, C_LBL);
     G->drawWideLine(BTN_X + 37, BTN_Y + 10, BTN_X + 29, BTN_Y + 20, 1.2f, C_LBL);
-  } else speakerGlyph(BTN_X + 14, BTN_Y + 15, !st && cfg.autoRead ? C_BLUE : C_LBL, !st && cfg.autoRead);  // blue waves: automatic reading on
+  } else speakerGlyph(BTN_X + 14, BTN_Y + 15, !st && cfg.autoRead ? C_SKY : C_LBL, !st && cfg.autoRead);  // blue waves: automatic reading on
   txt(st == 2 ? "Stumm" : st == 1 ? "Lädt ..." : "Vorlesen", BTN_X + BTN_TX, BTN_Y + 21, &fR14, C_LBL);
 }
 
 void renderFrame(LGFX_Sprite *s, int page) {
   G = s;
   Lock l;
-  s->fillScreen(C_BG);
+  if (page == P_PHOTO && !photos.empty()) s->fillScreen(C_INK);  // the picture frame: photo on black
+  else fillBg(s);
   drawPage(page);
   if (page != P_PHOTO || photos.empty()) footer(page);  // the picture frame shows only the photo
 }
 
 void message(const char *l1, const char *l2 = "", const char *l3 = "", const char *l4 = "") {
   G = cur;
-  cur->fillScreen(C_BG);
+  fillBg(cur);
   txt(l1, 14, 40, &fB20, C_LBL);
   txt(l2, 14, 90, &fR17, C_SEC);
   txt(l3, 14, 120, &fR17, C_SEC);
@@ -3322,7 +3365,7 @@ void sendState() {
     c["nt"] = cfg.night; c["nf"] = cfg.nightFrom; c["ne"] = cfg.nightTo; c["nb"] = cfg.nightBr; c["noff"] = cfg.nightOff;
     c["tts"] = cfg.tts; c["voice"] = cfg.voice; c["vol"] = cfg.vol; c["auto"] = cfg.autoRead; c["fb"] = cfg.fallback;
     c["sby"] = cfg.sby; c["sens"] = cfg.sens; c["cyc"] = cfg.cycles; c["thr"] = (int)lroundf(micThreshold());
-    c["alarm"] = cfg.alarm; c["alertRead"] = cfg.alertRead; c["rate"] = cfg.rate; c["alarmVol"] = cfg.alarmVol; c["orient"] = cfg.orient;
+    c["alarm"] = cfg.alarm; c["alertRead"] = cfg.alertRead; c["rate"] = cfg.rate; c["alarmVol"] = cfg.alarmVol; c["orient"] = cfg.orient; c["analog"] = cfg.analog;
     for (int k = 0; k < LIST_N; k++) { c["qs"][k]["s"] = cfg.sym[k]; c["qs"][k]["n"] = cfg.symName[k]; }
     c["ninaArs"] = cfg.ninaArs; c["ninaName"] = cfg.ninaName; c["ninaAlarm"] = cfg.ninaAlarm; c["ninaDwd"] = cfg.ninaDwd;
     JsonArray vs = c["voices"].to<JsonArray>();
@@ -3395,6 +3438,7 @@ void handleConfig() {
     if (server.hasArg("alarm")) cfg.alarm = server.arg("alarm") == "1";
     if (server.hasArg("alertRead")) cfg.alertRead = server.arg("alertRead") == "1";
     if (server.hasArg("orient")) { cfg.orient = constrain(server.arg("orient").toInt(), 0, 3); orientChanged = true; }
+    if (server.hasArg("analog")) cfg.analog = server.arg("analog") == "1";
     if (server.hasArg("alarmVol")) cfg.alarmVol = constrain(server.arg("alarmVol").toInt(), 0, 2);
     if (server.hasArg("rate")) cfg.rate = constrain(server.arg("rate").toInt(), 100, 150);
     if (server.hasArg("qs")) {  // [{"n":"SAP","s":"SAP.DE"}, ...]
@@ -3662,7 +3706,7 @@ void handlePhotoDelete() {  // POST /api/photo/del f=001.jpg
 // ---------------- firmware update over WLAN ----------------
 void otaScreen(const char *title, const String &line, int pct) {
   G = cur;
-  cur->fillScreen(C_BG);
+  fillBg(cur);
   txt(title, 14, 60, &fB25, C_LBL);
   txt(line, 14, 110, &fR17, C_SEC);
   if (pct >= 0) {
@@ -3790,7 +3834,7 @@ void setup() {
   wm.setAPCallback([](WiFiManager *) {
     Serial.println("Setup-Hotspot aktiv: " + String(AP_NAME));
     G = cur;
-    cur->fillScreen(C_BG);
+    fillBg(cur);
     txt("WLAN einrichten", 14, 34, &fB20, C_LBL);
     cur->fillSmoothRoundRect(14, 50, 132, 132, 8, C_LBL);
     cur->qrcode((String("WIFI:S:") + AP_NAME + ";T:nopass;;").c_str(), 20, 56, 120, 2);
@@ -3976,7 +4020,7 @@ void loop() {
   if (orientChanged) {  // new orientation from the web interface: redraw at once
     orientChanged = false;
     setOrientation();
-    tft.fillScreen(C_BG);
+    tft.fillScreen(C_TOP);
     if (curPage >= 0) { renderFrame(cur, curPage); cur->pushSprite(0, 0); }
   }
 
