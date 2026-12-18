@@ -104,7 +104,7 @@ bool PT = false;                            // portrait
 extern int FOOT_Y;                          // top of the footer (dots, button), see setOrientation
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.5";
+const char *FW_VERSION = "1.6";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -122,15 +122,15 @@ const int NEWS_N = 3;
 const int MAX_STOPS = 3;
 
 // New pages go at the end of the enum so saved keys stay valid; the display order is cfg.order.
-enum { P_DSL, P_NET, P_NOW, P_DAYS, P_RAIN, P_DEP, P_WASTE, P_NEWS1, P_NEWS2, P_NEWS3, P_QR, P_CLOCK, P_SUN, P_BREAK,
+enum { P_DSL, P_NET, P_RAIN, P_DEP, P_WASTE, P_NEWS1, P_NEWS2, P_NEWS3, P_QR, P_CLOCK, P_SUN, P_BREAK,
        P_STOCKS, P_ETFS, P_JOKE, P_NINA, P_TTT, P_QUOTE, P_PROMI, P_PHOTO, P_WX, P_COUNT };
-const char *const PAGE_KEY[P_COUNT] = {"dsl", "net", "now", "days", "rain", "dep", "waste", "news1", "news2", "news3", "qr",
+const char *const PAGE_KEY[P_COUNT] = {"dsl", "net", "rain", "dep", "waste", "news1", "news2", "news3", "qr",
                                        "clock", "sun", "break", "stocks", "etfs", "joke", "nina", "ttt", "quote", "promi", "photo", "wx"};
-const char *const PAGE_NAME[P_COUNT] = {"DSL-Leitung", "Internet", "Wetter aktuell", "3-Tage-Vorhersage", "Regen", "Abfahrten",
+const char *const PAGE_NAME[P_COUNT] = {"DSL-Leitung", "Internet", "Regen", "Abfahrten",
                                         "Müllabfuhr", "Nachricht 1", "Nachricht 2", "Nachricht 3", "QR-Code für Einstellungen",
                                         "Uhrzeit und Datum", "Sonne", "Eilmeldung", "Aktien", "ETFs", "Witz des Tages", "Warnung (NINA)",
                                         "Tic-Tac-Toe", "Zitat des Tages", "Geburtstag", "Bilderrahmen", "Wetter (Übersicht)"};
-const uint8_t DEFAULT_ORDER[P_COUNT] = {P_NINA, P_BREAK, P_CLOCK, P_DSL, P_NET, P_WX, P_NOW, P_DAYS, P_RAIN, P_SUN, P_DEP, P_WASTE,
+const uint8_t DEFAULT_ORDER[P_COUNT] = {P_NINA, P_BREAK, P_CLOCK, P_DSL, P_NET, P_WX, P_RAIN, P_SUN, P_DEP, P_WASTE,
                                         P_NEWS1, P_NEWS2, P_NEWS3, P_STOCKS, P_ETFS, P_JOKE, P_QUOTE, P_PROMI, P_TTT, P_PHOTO, P_QR};
 // the shares and ETFs on the pages "Aktien" and "ETFs" (Yahoo Finance symbols, Xetra listings in euros), changeable in the web interface
 const int LIST_N = 6;
@@ -253,7 +253,6 @@ void setOrder(const String &keys) {
 void loadConfig() {
   for (int i = 0; i < P_COUNT; i++) { cfg.secs[i] = 7; cfg.pages[i] = true; cfg.order[i] = DEFAULT_ORDER[i]; }
   cfg.secs[P_WX] = 12;  // more to read than on the other pages
-  cfg.pages[P_NOW] = cfg.pages[P_DAYS] = false;  // the overview shows both
   for (int i = 0; i < LIST_N; i++) { cfg.sym[i] = LIST_SYM[i]; cfg.symName[i] = LIST_NAME[i]; }
   prefs.begin("jade", true);
   String s = prefs.getString("cfg", "");
@@ -261,8 +260,6 @@ void loadConfig() {
   JsonDocument d;
   if (!s.length() || deserializeJson(d, s)) return;
   for (int i = 0; i < P_COUNT; i++) cfg.pages[i] = d["pages"][PAGE_KEY[i]] | true;
-  // saved before version 1.4: the new weather overview replaces "Wetter aktuell" and "3-Tage-Vorhersage" (both stay selectable)
-  if (d["pages"]["wx"].isNull()) cfg.pages[P_NOW] = cfg.pages[P_DAYS] = false;
   for (int i = 0; i < P_COUNT; i++) cfg.secs[i] = constrain((int)(d["secs"][PAGE_KEY[i]] | (int)cfg.secs[i]), 2, 60);
   if (d["order"].is<JsonArray>()) {
     String keys;
@@ -1230,10 +1227,6 @@ String speechText(int p) {
       }
       return s;
     }
-    case P_NOW:
-      if (!wx.has) return "Die Wetterdaten werden noch geladen.";
-      return "In " + cfg.place + " sind es jetzt " + sayDeg(wx.temp) + ", " + weatherText(wx.code) + ". Heute höchstens " +
-             String(lroundf(wx.dayHi[0])) + " und mindestens " + sayDeg(wx.dayLo[0]) + ".";
     case P_WX: {
       if (!wx.has) return "Die Wetterdaten werden noch geladen.";
       String s = "In " + cfg.place + " sind es jetzt " + sayDeg(wx.temp) + ", " + weatherText(wx.code) + ", gefühlt " + sayDeg(wx.feel) +
@@ -1246,19 +1239,6 @@ String speechText(int p) {
         localtime_r(&wx.dayT[i], &d);
         s += (i == 1 ? String("Morgen") : String(WDAY_LONG[d.tm_wday])) + ": " + weatherText(wx.dayCode[i]) + ", " +
              String(lroundf(wx.dayHi[i])) + " bis " + sayDeg(wx.dayLo[i]) + ". ";
-      }
-      return s;
-    }
-    case P_DAYS: {
-      if (!wx.has) return "Die Vorhersage wird noch geladen.";
-      String s = "Die Vorhersage für " + cfg.place + ". ";
-      for (int i = 0; i < 3; i++) {
-        struct tm d;
-        localtime_r(&wx.dayT[i], &d);
-        s += (i == 0 ? String("Heute") : String(WDAY_LONG[d.tm_wday])) + ": " + weatherText(wx.dayCode[i]) + ", " + String(lroundf(wx.dayHi[i])) +
-             " bis " + sayDeg(wx.dayLo[i]);
-        if (wx.dayPop[i] >= 10) s += ", Regenwahrscheinlichkeit " + String(wx.dayPop[i]) + " Prozent";
-        s += ". ";
       }
       return s;
     }
@@ -1930,11 +1910,6 @@ void arrowGlyph(int x, int base, bool up, uint32_t col) {  // 26 x 32 px arrow
   else { G->fillTriangle(x, base - 14, x + 26, base - 14, x + 13, base, col); G->fillRect(x + 9, top, 9, 19, col); }
 }
 
-void drop(int x, int y, uint32_t col) {  // 10 x 14 px raindrop
-  G->fillTriangle(x + 5, y, x, y + 8, x + 10, y + 8, col);
-  G->fillSmoothCircle(x + 5, y + 9, 5, col);
-}
-
 // ---------------- pages ----------------
 void rateRow(int base, bool up, float mbit) {
   arrowGlyph(14, base, up, up ? C_GREEN : C_SKY);
@@ -1950,22 +1925,6 @@ void pageDsl() {
   if (!dsl.has) return noData(dsl.err);
   rateRow(PT ? 120 : 105, false, dsl.down);
   rateRow(PT ? 220 : 178, true, dsl.up);
-}
-
-void bigTemp(float t, int x, int base) {
-  String v = String(lroundf(t));
-  txt(v, x, base, &fN49, C_LBL);
-  ring(x + tw(v, &fN49) + 10, base - 42, 7, 3, C_LBL);
-}
-
-void pageNow() {
-  header(cfg.place);
-  if (!wx.has) return noData(wx.err);
-  bigTemp(wx.temp, 14, PT ? 120 : 112);
-  weatherIcon(XR - 100, PT ? 46 : 44, 6.0f, wx.code, wx.isDay);
-  String wt = weatherText(wx.code);
-  txt(wt, 14, PT ? 210 : 158, tw(wt, &fB20) <= LW ? &fB20 : &fB17, C_LBL);
-  txt("H " + deg(wx.dayHi[0]) + "   T " + deg(wx.dayLo[0]), 14, PT ? 246 : 190, &fR17, C_SEC);
 }
 
 // ---- weather overview: current weather, details and the next four days on a blue gradient ----
@@ -2046,36 +2005,6 @@ void pageWx() {
     for (int i = 0; i < 4; i++) wxTile(14 + i * (w + 6), y0, w, h, i + 1);
   }
   ICON_BG = C_AUTO;
-}
-
-void pageDays() {
-  header("Vorhersage");
-  if (!wx.has) return noData(wx.err);
-  // portrait: the columns are narrower, so the low temperature goes below the high one
-  const int yDay = PT ? 76 : 64, yIcon = PT ? 92 : 76, yHi = PT ? 176 : 160, yLo = 206, yPop = PT ? 226 : 174;
-  for (int i = 0; i < 3; i++) {
-    int cx = W / 6 + i * W / 3;
-    if (i) G->drawFastVLine(cx - W / 6, 48, PT ? 210 : 140, C_CELL2);
-    struct tm d;
-    localtime_r(&wx.dayT[i], &d);
-    txtC(i == 0 ? String("Heute") : String(WDAY_LONG[d.tm_wday]).substring(0, 2), cx, yDay, &fB17, C_LBL);
-    weatherIcon(cx - 26, yIcon, 3.25f, wx.dayCode[i], true);
-    String hi = deg(wx.dayHi[i]), lo = deg(wx.dayLo[i]);
-    if (PT) {
-      txtC(hi, cx, yHi, &fB20, C_LBL);
-      txtC(lo, cx, yLo, &fR20, C_SEC);
-    } else {
-      int wh = tw(hi, &fB20), wl = tw(lo, &fR20), x = cx - (wh + 8 + wl) / 2;
-      txt(hi, x, yHi, &fB20, C_LBL);
-      txt(lo, x + wh + 8, yHi, &fR20, C_SEC);
-    }
-    if (wx.dayPop[i] >= 10) {
-      String p = String(wx.dayPop[i]) + " %";
-      int w = tw(p, &fR14), px = cx - (w + 16) / 2;
-      drop(px, yPop, C_SKY);
-      txt(p, px + 16, yPop + 15, &fR14, C_SKY);
-    }
-  }
 }
 
 // precipitation of the next 6 hours as bars (15 min each)
@@ -3014,9 +2943,7 @@ void sparkline(const Quote &q, int x0, int y0, int w, int h, uint32_t col) {
 void drawPage(int i) {
   switch (i) {
     case P_DSL: pageDsl(); break;
-    case P_NOW: pageNow(); break;
     case P_WX: pageWx(); break;
-    case P_DAYS: pageDays(); break;
     case P_RAIN: pageRain(); break;
     case P_NET: pageNet(); break;
     case P_DEP: pageDep(); break;
@@ -3271,7 +3198,7 @@ void pageSummary(int i, String &value, String &status, bool &error) {
       if (!err.length() && quotes[k].err.length()) err = cfg.symName[k] + ": " + quotes[k].err;
     }
   }
-  else if (i == P_NOW || i == P_DAYS || i == P_RAIN || i == P_WX) { has = wx.has; okMs = wx.okMs; err = wx.err; }
+  else if (i == P_RAIN || i == P_WX) { has = wx.has; okMs = wx.okMs; err = wx.err; }
   else if (i == P_DEP) {
     if (cfg.nStops == 0) { status = "Keine Haltestelle eingerichtet"; error = false; value = ""; return; }
     has = false; okMs = millis();
@@ -3303,16 +3230,7 @@ void pageSummary(int i, String &value, String &status, bool &error) {
       value = (news.time[k].length() ? news.time[k] + "  " : String("")) + news.title[k];
       break;
     }
-    case P_NOW: value = fmtNum(wx.temp, 1, false) + " °C, " + weatherText(wx.code); break;
     case P_WX: value = fmtNum(wx.temp, 1, false) + " °C, " + weatherText(wx.code) + ", gefühlt " + deg(wx.feel) + ", Wind " + String(lroundf(wx.wind)) + " km/h"; break;
-    case P_DAYS:
-      for (int d = 0; d < 3; d++) {
-        if (d) value += "   ";
-        struct tm t;
-        localtime_r(&wx.dayT[d], &t);
-        value += (d == 0 ? String("Heute") : String(WDAY[t.tm_wday])) + " " + deg(wx.dayHi[d]) + " / " + deg(wx.dayLo[d]);
-      }
-      break;
     case P_RAIN: {
       time_t at;
       int st = rainState(at);
@@ -3743,7 +3661,7 @@ void setupOta() {
 
 // ---------------- background fetching (core 0) ----------------
 bool due(unsigned long t) { return (long)(millis() - t) >= 0; }
-bool needWeather() { return cfg.pages[P_NOW] || cfg.pages[P_DAYS] || cfg.pages[P_RAIN] || cfg.pages[P_WX]; }
+bool needWeather() { return cfg.pages[P_RAIN] || cfg.pages[P_WX]; }
 
 bool pageOn(int p) {
   if (!cfg.pages[p]) return false;

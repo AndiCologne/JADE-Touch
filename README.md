@@ -14,8 +14,6 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 | **DSL-Leitung** | Synchronisierte Leitungsgeschwindigkeit im Down- und Upload | FRITZ!Box (UPnP, ohne Passwort) |
 | **Internet** | Latenz in Millisekunden mit Verlauf der letzten 15 Minuten, letzter Ausfall, Dauer der aktuellen Verbindung | FRITZ!Box (UPnP) und eigene Messung |
 | **Wetter (Übersicht)** | Alles zum Wetter auf einer Seite mit blauem Verlauf: Temperatur, Symbol, Beschreibung, gefühlte Temperatur, Wind, Tageshöchst- und Tiefstwert, Regenwahrscheinlichkeit und die nächsten vier Tage als Kacheln | [Open-Meteo](https://open-meteo.com) |
-| **Wetter aktuell** | Temperatur, Wettersymbol, Beschreibung, Tageshöchst- und Tiefstwert | [Open-Meteo](https://open-meteo.com) |
-| **3-Tage-Vorhersage** | Heute und die nächsten zwei Tage mit Symbol, Höchst- und Tiefstwert, Regenwahrscheinlichkeit | Open-Meteo |
 | **Regen** | „Regen erwartet in 5:11 Std.“ oder, wenn es schon regnet, wann er aufhört | Open-Meteo, 15-Minuten-Raster für 24 Stunden |
 | **Sonne** | Sonnenauf- und -untergang am Wetter-Standort, Tagbogen mit dem aktuellen Sonnenstand, verbleibende Helligkeit; nach Sonnenuntergang die Zeiten für morgen | Eigene Berechnung, ohne Internet |
 | **Abfahrten** | Bis zu drei Linien an deinen Haltestellen, jeweils in einer Richtung: nächste und übernächste Abfahrt als Uhrzeit, mit Verspätung, ausgefallene Fahrten werden ausgelassen | [Transitous](https://transitous.org) (offene Fahrplandaten mit Echtzeit) |
@@ -36,13 +34,12 @@ Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eige
 
 Seit Version 1.5 haben alle Seiten den blauen Farbverlauf der Wetter-Übersicht. Nur der Bilderrahmen zeigt Fotos weiter auf Schwarz, und der QR-Code bleibt auf Weiß, damit er sich gut scannen lässt.
 
-Seit Version 1.4 ersetzt die **Wetter-Übersicht** die Seiten „Wetter aktuell“ und „3-Tage-Vorhersage“: Beim ersten Start nach dem Update ist sie eingeschaltet (12 Sekunden), die beiden alten Seiten sind aus. Wer sie lieber einzeln möchte, schaltet sie in der Weboberfläche wieder ein.
+Die **Wetter-Übersicht** (seit Version 1.4) zeigt das ganze Wetter auf einer Seite. Die früheren Seiten „Wetter aktuell“ und „3-Tage-Vorhersage“ gibt es seit Version 1.6 nicht mehr.
 
 <p>
 <img src="docs/bilder/touch-clock.png" alt="Uhrzeit" width="260">
 <img src="docs/bilder/touch-clock-analog.png" alt="Uhrzeit analog (Bahnhofsuhr)" width="260">
 <img src="docs/bilder/touch-wetter.png" alt="Wetter (Übersicht)" width="260">
-<img src="docs/bilder/touch-now.png" alt="Wetter aktuell" width="260">
 <img src="docs/bilder/touch-dep.png" alt="Abfahrten" width="260">
 <img src="docs/bilder/touch-waste.png" alt="Müllabfuhr" width="260">
 <img src="docs/bilder/touch-eilmeldung.png" alt="Eilmeldung (Probemeldung)" width="260">
