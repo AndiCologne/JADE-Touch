@@ -4,7 +4,9 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 
 > **Die kleine Schwester:** JADE Touch ist aus **[JADE](https://github.com/AndiCologne/JADE)** entstanden, dem Infodisplay für einen ESP8266 mit 0,96-Zoll-OLED. Seiten, Datenquellen und Weboberfläche sind weitgehend gleich, Hardware, Sketch, Bibliotheken und Installation aber verschieden.
 
-![Die Seiten von JADE Touch](docs/bilder/touch-uebersicht.png)
+![Alle Seiten von JADE Touch: Uhr digital und analog, Wetter, Regen, Sonne, DSL, Internet, Abfahrten, Müllabfuhr, Nachrichten, Eilmeldung, NINA-Warnung, Aktien, ETFs, Witz, Zitat, Geburtstag, Tic-Tac-Toe, Bilderrahmen und QR-Code](docs/bilder/touch-uebersicht.png)
+
+<sub>Abfahrten mit Beispiel-Haltestellen, Eilmeldung und Warnung sind Probemeldungen. Foto auf der Seite „Geburtstag“: Steffen Prößdorf, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0), via Wikimedia Commons. Das Bild im Bilderrahmen und die Vorschaubilder der Weboberfläche sind gezeichnete Musterbilder.</sub>
 
 ## Was JADE Touch anzeigt
 
@@ -35,25 +37,6 @@ Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eige
 Seit Version 1.5 haben alle Seiten den blauen Farbverlauf der Wetter-Übersicht. Nur der Bilderrahmen zeigt Fotos weiter auf Schwarz, und der QR-Code bleibt auf Weiß, damit er sich gut scannen lässt.
 
 Die **Wetter-Übersicht** (seit Version 1.4) zeigt das ganze Wetter auf einer Seite. Die früheren Seiten „Wetter aktuell“ und „3-Tage-Vorhersage“ gibt es seit Version 1.6 nicht mehr.
-
-<p>
-<img src="docs/bilder/touch-clock.png" alt="Uhrzeit" width="260">
-<img src="docs/bilder/touch-clock-analog.png" alt="Uhrzeit analog (Bahnhofsuhr)" width="260">
-<img src="docs/bilder/touch-wetter.png" alt="Wetter (Übersicht)" width="260">
-<img src="docs/bilder/touch-dep.png" alt="Abfahrten" width="260">
-<img src="docs/bilder/touch-waste.png" alt="Müllabfuhr" width="260">
-<img src="docs/bilder/touch-eilmeldung.png" alt="Eilmeldung (Probemeldung)" width="260">
-<img src="docs/bilder/touch-aktien.png" alt="Aktien" width="260">
-<img src="docs/bilder/touch-etfs.png" alt="ETFs" width="260">
-<img src="docs/bilder/touch-witz.png" alt="Witz des Tages" width="260">
-<img src="docs/bilder/touch-zitat.png" alt="Zitat des Tages" width="260">
-<img src="docs/bilder/touch-geburtstag.png" alt="Geburtstag" width="260">
-<img src="docs/bilder/touch-tictactoe.png" alt="Tic-Tac-Toe" width="260">
-<img src="docs/bilder/touch-bilderrahmen.png" alt="Bilderrahmen (Musterbild)" width="260">
-<img src="docs/bilder/touch-nina.png" alt="Warnung (NINA, Probewarnung)" width="260">
-</p>
-
-<sub>Foto auf der Seite „Geburtstag“: Steffen Prößdorf, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0), via Wikimedia Commons. Das Bild im Bilderrahmen und die Vorschaubilder der Weboberfläche sind gezeichnete Musterbilder.</sub>
 
 ## Was anders ist als bei JADE
 
@@ -289,6 +272,7 @@ Wie bei JADE (`/`, `/api/state`, `/api/config`, `/wifi`), dazu:
 | `/screen?p=news1&more=1` | GET | Nachricht in der Detailansicht als PNG; bei `break` und `nina` die Textansicht, mit `&part=2` der zweite Teil |
 | `/screen?p=ttt&more=1` | GET | Tic-Tac-Toe mitten im Spiel als PNG, mit `&part=2` mit Siegmeldung (nur Ansicht, der echte Spielstand bleibt) |
 | `/screen?p=promi&n=2` | GET | Die dritte Person des Tages als PNG (gezählt ab 0) |
+| `/screen?p=break&demo=1` | GET | Eilmeldung oder (`p=nina`) Warnung mit der Probemeldung als PNG, ohne Warnton und ohne sie am Display zu zeigen |
 | `/api/tune?k=3` | POST | Tic-Tac-Toe-Melodie zum Probehören: `3` Sieg, `4` Niederlage, `5` Unentschieden |
 | `/api/sd?dir=/Photos` | GET | Speicherkarte: Typ, Größe, Belegung und Inhalt eines Ordners |
 | `/api/photos` | GET | Fotos des Bilderrahmens und welches als Nächstes kommt |

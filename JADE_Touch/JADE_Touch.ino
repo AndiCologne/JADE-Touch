@@ -3405,7 +3405,7 @@ void handleConfig() {
   sendState();
 }
 
-void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (&more=1: news detail or text view, &part=n)
+void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (&more=1: news detail or text view, &part=n, &demo=1: sample message)
   size_t len = 0;
   LGFX_Sprite *src = cur;
   int p = server.hasArg("p") ? pageByKey(server.arg("p")) : -1;
@@ -3425,7 +3425,28 @@ void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (
     int keepPhoto = photoShow;
     if (p == P_PROMI && server.hasArg("n")) promiShow = server.arg("n").toInt();  // &n=2: third person of the day
     if (p == P_PHOTO && server.hasArg("n")) photoShow = server.arg("n").toInt();  // &n=2: third photo
+    // &demo=1 on "Eilmeldung" or "Warnung (NINA)": the sample message, silently (for screenshots, no tone or siren)
+    bool demo = server.hasArg("demo") && (p == P_BREAK || p == P_NINA);
+    BreakData keepBrk;
+    NinaData keepNina;
+    if (demo) {
+      Lock l;
+      keepBrk = brk; keepNina = nina;
+      if (p == P_BREAK) {
+        brk.time = clockValid() ? hhmm(time(nullptr)) : String("");
+        brk.title = "Probe: So sieht eine Eilmeldung auf JADE Touch aus";
+        brk.text = "Echte Eilmeldungen kommen von tagesschau.de. Diese Testmeldung verschwindet nach drei Minuten.";
+        typographyToLatin1(brk.title); typographyToLatin1(brk.text);
+        brk.active = true;
+      } else {
+        nina.time = clockValid() ? hhmm(time(nullptr)) : String("");
+        nina.head = "Probe: So sieht eine Warnung auf JADE Touch aus";
+        nina.text = "Echte Warnungen kommen von der Warn-App NINA des Bundesamts für Bevölkerungsschutz. Diese Probe verschwindet nach drei Minuten.";
+        nina.sev = "Severe"; nina.provider = "Probe"; nina.n = 1; nina.active = true;
+      }
+    }
     renderFrame(nxt, p);
+    if (demo) { Lock l; brk = keepBrk; nina = keepNina; }
     ttt = keepTtt; promiShow = keepShow; photoShow = keepPhoto;
     detailPage = keep; textPart = keepPart;
     src = nxt;
