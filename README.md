@@ -99,7 +99,7 @@ Die Bilder zeigen Beispieldaten.
 
 - **Freenove ESP32-S3 Display FNK0104B** (2,8", 240 × 320, kapazitiver Touch). ESP32-S3 mit 16 MB Flash und 8 MB PSRAM, Audio-Codec ES8311 mit Verstärker, Lautsprecher am PH1.25-Anschluss.
 - USB-C-Kabel und Netzteil
-- Für die Sprachausgabe ist nichts weiter nötig, JADE Touch spricht mit der [Stimme von Google Translate](#die-stimme). Optional liefert ein Rechner im Heimnetz mit dem [JADE-Sprachdienst](#der-jade-sprachdienst-optional) natürlicher klingende Stimmen.
+- Für die Sprachausgabe ist nichts weiter nötig, JADE Touch spricht mit der [Stimme von Google Translate](#die-stimme). Optional liefert ein Rechner im Heimnetz mit dem [JADE-Sprachdienst](https://github.com/AndiCologne/JADE-Touch/wiki/Sprachdienst) natürlicher klingende Stimmen.
 
 Die Variante FNK0104A (ohne Touch) zeigt die Seiten auch, kann aber nicht wischen und nicht vorlesen.
 
@@ -130,63 +130,14 @@ Gegenüber der Vorlage geändert:
 
 ## Installation
 
-Getestet mit `arduino-cli` 1.6 auf einem Raspberry Pi 5.
-
-**0. Repository holen**
-
-```bash
-git clone https://github.com/AndiCologne/JADE-Touch.git
-cd JADE-Touch
-```
-
-**1. ESP32-Unterstützung installieren**
-
-```bash
-arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli core update-index
-arduino-cli core install esp32:esp32@3.3.13
-```
-
-Getestet mit Core 3.3.13. Die Version 4.0 ist noch nicht getestet.
-
-**2. Bibliotheken installieren**
-
-```bash
-arduino-cli lib install LovyanGFX U8g2 WiFiManager ArduinoJson
-```
-
-Getestete Versionen: LovyanGFX 1.3.0, U8g2 2.36 (nur für die Schriften), WiFiManager 2.0.17, ArduinoJson 7.4. Der Treiber für den Audio-Codec (`es8311.cpp`, Apache-2.0, von Espressif) liegt im Sketch-Ordner. Er ist so angepasst, dass er über `Wire` spricht. Der Originaltreiber aus den Freenove-Beispielen bringt das Board mit Core 3.x in eine Neustart-Schleife („CONFLICT! driver_ng“).
-
-**3. Passwort für Updates per WLAN** (optional): `JADE_Touch/secrets.h` anlegen:
-
-```c
-#pragma once
-#define OTA_PASSWORD "ein-langes-zufälliges-passwort"
-```
-
-**4. Kompilieren und per USB hochladen**
-
-```bash
-FQBN="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi"
-arduino-cli compile --fqbn "$FQBN" --upload -p /dev/ttyACM0 JADE_Touch
-```
-
-Das Board meldet sich über seine eingebaute USB-Schnittstelle, unter Linux als `/dev/ttyACM0`, auf dem Mac als `/dev/cu.usbmodem…`. Klappt das Hochladen nicht, die Taste BOOT gedrückt halten und kurz RESET drücken.
-
-**5. Weitere Updates per WLAN**
-
-```bash
-arduino-cli compile --fqbn "$FQBN" --output-dir build JADE_Touch
-python3 ~/.arduino15/packages/esp32/hardware/esp32/3.3.13/tools/espota.py \
-  -i jade-touch.local -a "DEIN-OTA-PASSWORT" -f build/JADE_Touch.ino.bin
-```
+Wie man die Firmware baut und aufspielt (Arduino CLI, Bibliotheken, Hochladen per USB und Updates per WLAN), steht im Wiki: **[Installation](https://github.com/AndiCologne/JADE-Touch/wiki/Installation)**.
 
 ## Erste Einrichtung
 
 1. Beim ersten Start zeigt das Display **„WLAN einrichten“** mit einem QR-Code. Scanne ihn mit dem iPhone, oder verbinde dich von Hand mit dem WLAN **„JADE-Touch-Setup“**.
 2. Die Einrichtungsseite öffnet sich meist von selbst, sonst im Browser `192.168.4.1` aufrufen. Dort WLAN wählen und Passwort eingeben.
 3. Danach ist die Weboberfläche unter **http://jade-touch.local** erreichbar. Alle Einstellungen funktionieren wie bei [JADE](https://github.com/AndiCologne/JADE#erste-einrichtung): Abfahrten, Müllabfuhr, Wetter-Standort, FRITZ!Box, Nachtmodus, Reihenfolge der Seiten.
-4. Im Abschnitt **Vorlesen** mit „Probehören“ die Stimme testen. Wer den optionalen Sprachdienst betreibt, trägt seine Adresse wie unten beschrieben ein.
+4. Im Abschnitt **Vorlesen** mit „Probehören“ die Stimme testen. Wer den optionalen Sprachdienst betreibt, trägt seine Adresse ein, wie im Wiki unter [Sprachdienst](https://github.com/AndiCologne/JADE-Touch/wiki/Sprachdienst) beschrieben.
 
 ## Die Stimme
 
@@ -194,119 +145,12 @@ JADE Touch liest mit der Sprachausgabe von Google Translate vor. Die braucht wed
 
 Technisch: Google liefert MP3 (24 kHz, mono) für höchstens etwa 200 Zeichen pro Abruf. JADE Touch teilt den Text an Satzzeichen in Stücke, eine zweite Aufgabe lädt sie, während die ersten schon laufen. Den MP3-Decoder (libhelix) bringt der ESP32-Core mit, die Abtastrate wird linear auf 44,1 kHz umgerechnet.
 
-## Der JADE-Sprachdienst (optional)
+## Mehr im Wiki
 
-Wer eine natürlicher klingende Stimme möchte, kann einen kleinen Dienst im Heimnetz betreiben (`sprachdienst/jade_tts.py`) und seine Adresse eintragen. Die Weboberfläche hat dafür kein Feld, eingetragen wird über die Schnittstelle:
-
-```bash
-curl -d 'tts=http://raspberrypi.local:8765' -d 'voice=de-DE-TanjaNeural' -d 'fb=1' http://jade-touch.local/api/config
-curl -d 'tts=' http://jade-touch.local/api/config   # wieder abschalten, zurück zur Google-Stimme
-```
-
-`fb=1` schaltet die **Ausweichstimme** ein: Ist der Sprachdienst nicht erreichbar, spricht die Google-Stimme, auf dem Display erscheint kurz „Ausweichstimme aktiv“, und JADE Touch fragt den Sprachdienst eine Minute lang nicht mehr. JADE Touch schickt ihm den Text der Seite und bekommt eine fertige WAV-Datei zurück (44,1 kHz, 16 Bit, mono). Die lädt es in den PSRAM und spielt sie ab.
-
-Für die Stimmen nutzt der Dienst die Neural-Stimmen von Microsoft Edge über die Bibliothek [edge-tts](https://github.com/rany2/edge-tts). Das ist kostenlos und braucht keinen Schlüssel, aber eine Internetverbindung. Zu Microsoft geht nur der vorgelesene Text. Zur Auswahl stehen (Wert für `voice`):
-
-| Stimme | |
-|---|---|
-| Tanja | Deutsch (Deutschland), Standard |
-| Ava, Emma | mehrsprachig, sehr natürlich, sprechen auch Deutsch |
-| Ingrid, Leni | Deutsch aus Österreich bzw. der Schweiz |
-
-**Installation auf einem Raspberry Pi** (oder einem anderen Linux-Rechner mit Python 3 und ffmpeg):
-
-```bash
-sudo apt install ffmpeg python3-venv
-mkdir -p ~/jade-tts && cp sprachdienst/* ~/jade-tts/
-python3 -m venv ~/jade-tts/venv
-~/jade-tts/venv/bin/pip install -r ~/jade-tts/requirements.txt
-~/jade-tts/venv/bin/python ~/jade-tts/jade_tts.py     # Test, läuft auf Port 8765
-```
-
-Testen im Browser: `http://<rechner>:8765/tts?text=Hallo` spielt eine WAV-Datei ab.
-
-Damit der Dienst nach jedem Neustart automatisch läuft, gibt es eine systemd-Unit. Sie geht vom Benutzer `pi` und dem Ordner `~/jade-tts` aus. Bei einem anderen Benutzer passt du `User=` und die Pfade in der Datei an.
-
-```bash
-sudo cp ~/jade-tts/jade-tts.service /etc/systemd/system/
-sudo systemctl enable --now jade-tts
-```
-
-Der Dienst hält die letzten 40 Ansagen im Speicher, Wiederholungen kommen deshalb sofort. Eine neue Ansage dauert etwa 2 bis 4 Sekunden.
-
-## Projektstruktur
-
-```
-JADE-Touch/
-├── JADE_Touch/          Sketch (der Ordner muss so heißen wie die .ino-Datei)
-│   ├── JADE_Touch.ino   Firmware: Seiten, Touch, Vorlesen, Standby, Eilmeldungen, Datenabruf, Webserver
-│   ├── web.h            Weboberfläche
-│   ├── jokes.h          Witze für den Witz des Tages
-│   ├── quotes.h         Zitate für das Zitat des Tages
-│   ├── promis.h         Geburtstage bekannter Menschen (erzeugt von tools/promis.py)
-│   ├── tunes.h          Tic-Tac-Toe-Melodien
-│   ├── types.h          Datenstrukturen
-│   ├── es8311.*         Treiber für den Audio-Codec (Espressif, angepasst)
-│   └── secrets.h        OTA-Passwort, nur lokal (nicht im Repository)
-├── tools/
-│   └── promis.py        erzeugt promis.h aus Wikipedia und Wikidata
-├── gehaeuse/            3D-Druck-Gehäuse (Bambu Studio, CC BY-SA 4.0) und Renderings
-├── sprachdienst/
-│   ├── jade_tts.py        Sprachdienst (Text → WAV)
-│   ├── jade-tts.service   systemd-Unit
-│   └── requirements.txt
-└── docs/bilder/         Bilder für diese Anleitung
-```
-
-## Schnittstellen
-
-Wie bei JADE (`/`, `/api/state`, `/api/config`, `/wifi`), dazu:
-
-| Adresse | Methode | Zweck |
-|---|---|---|
-| `/screen` | GET | Aktueller Bildschirminhalt als PNG (320 × 240) |
-| `/screen?p=<Seite>` | GET | Eine bestimmte Seite als PNG, z. B. `?p=rain` |
-| `/api/speak` | POST | Aktuelle Seite vorlesen; mit `text=…` einen eigenen Text; während des Vorlesens: stoppen |
-| `/api/breaking` | POST | Probe-Eilmeldung mit Warnton anzeigen (verschwindet nach drei Minuten); optional eigener `title=` und `text=` |
-| `/api/nina` | POST | Probewarnung mit Sirene anzeigen (verschwindet nach drei Minuten) |
-| `/screen?p=news1&more=1` | GET | Nachricht in der Detailansicht als PNG; bei `break` und `nina` die Textansicht, mit `&part=2` der zweite Teil |
-| `/screen?p=ttt&more=1` | GET | Tic-Tac-Toe mitten im Spiel als PNG, mit `&part=2` mit Siegmeldung (nur Ansicht, der echte Spielstand bleibt) |
-| `/screen?p=promi&n=2` | GET | Die dritte Person des Tages als PNG (gezählt ab 0) |
-| `/screen?p=break&demo=1` | GET | Eilmeldung oder (`p=nina`) Warnung mit der Probemeldung als PNG, ohne Warnton und ohne sie am Display zu zeigen |
-| `/api/tune?k=3` | POST | Tic-Tac-Toe-Melodie zum Probehören: `3` Sieg, `4` Niederlage, `5` Unentschieden |
-| `/api/sd?dir=/Photos` | GET | Speicherkarte: Typ, Größe, Belegung und Inhalt eines Ordners |
-| `/api/photos` | GET | Fotos des Bilderrahmens und welches als Nächstes kommt |
-| `/photo?f=001.jpg` | GET | Ein Foto von der Karte |
-| `/api/photo` | POST | Foto hochladen (multipart, Feld `f`, Baseline-JPEG bis 4 MB), wird als nächste Nummer gespeichert |
-| `/api/photo/del` | POST | Foto löschen, `f=001.jpg` |
-| `/api/restart` | POST | JADE Touch neu starten (Einstellungen bleiben erhalten) |
-| `/api/mic` | GET | Lautester Mikrofonpegel seit der letzten Abfrage in dB, Weckschwelle, Standby-Zustand (`{"l":-73,"t":-51,"s":1}`) |
-
-Zusätzliche Felder für `/api/config`: `tts` (Adresse des optionalen Sprachdienstes, leer = Google-Stimme), `voice` (z. B. `de-DE-TanjaNeural`), `vol` (Lautstärke 0–100), `auto` (Seiten automatisch vorlesen, `1`/`0`), `fb` (Google-Stimme, wenn der Sprachdienst nicht erreichbar ist, `1`/`0`), `sby` (Standby, `1`/`0`), `cyc` (Durchläufe bis Standby, 1–10), `sens` (Mikrofon-Empfindlichkeit 0–10), `alarm` (Warnton bei Eilmeldungen, `1`/`0`), `alertRead` (Eilmeldungen und Warnungen nach dem Ton vorlesen, `1`/`0`), `rate` (Sprechtempo der Google-Stimme in Prozent, 100–150), `alarmVol` (Lautstärke von Warnton und Sirene: `0` leise, `1` mittel, `2` laut), `orient` (Ausrichtung: `0` Querformat, `1` Querformat gedreht, `2` Hochformat mit USB-C oben, `3` Hochformat mit USB-C unten), `analog` (Uhr analog, `1`/`0`), `qs` (Aktien und ETFs als JSON, `[{"n":"SAP","s":"SAP.DE"}, …]`, erst drei Aktien, dann drei ETFs), `ninaArs` (Regionalschlüssel des Kreises, 5 oder 12 Ziffern, z. B. `05315` für Köln) mit `ninaName`, `ninaAlarm` (Sirene, `1`/`0`), `ninaDwd` (Unwetterwarnungen, `1`/`0`).
-
-```bash
-curl -d 'text=Der Kaffee ist fertig.' http://jade-touch.local/api/speak
-```
-
-## Technische Details
-
-- **Bildaufbau:** Jede Seite wird in einen Bildspeicher (Sprite, 320 × 240, 16 Bit, im PSRAM) gezeichnet und dann als Ganzes zum Display geschickt. Für das Wischen liegen zwei Sprites nebeneinander und werden versetzt ausgegeben. Der SPI-Bus läuft mit 40 MHz.
-- **Schriften:** FreeUniversal und Logisoso aus der U8g2-Sammlung, mit Umlauten. LovyanGFX kann U8g2-Schriften direkt nutzen. Formen und Symbole werden kantengeglättet gezeichnet.
-- **Datenabruf:** Eine eigene FreeRTOS-Aufgabe auf Kern 0 holt die Daten, ein Mutex schützt sie beim Zeichnen. Touch und Animation laufen auf Kern 1 und bleiben so immer flüssig, auch während eines langsamen HTTPS-Abrufs.
-- **Touch:** Der FT6336U wird direkt per I²C abgefragt (Register `0x02` bis `0x06`). Für das Querformat gilt `x = 319 − y_roh`, `y = x_roh`.
-- **Ton:** I²S mit 44,1 kHz, MCLK = 256 × fs für den ES8311. Die Lautstärke wird in Software eingestellt. Der Verstärker ist nur während einer Ansage eingeschaltet, damit es dazwischen nicht rauscht.
-- **Eilmeldungen:** Alle 2 Minuten fragt JADE Touch die kleine Statusabfrage `api2u/newStoriesCount` der tagesschau ab (etwa 260 Byte), die auch die tagesschau-App nutzt. Ihre Liste `breakingNews` ist leer, solange es keine Eilmeldung gibt. Ist sie gefüllt, enthält jeder Eintrag nur eine ID und den Link `details` auf eine kleine Datei der Meldung (etwa 3 KB) mit Titel, Zeit und den Textabsätzen. Die liest JADE Touch (bis 1500 Zeichen). Klappt das nicht, sucht es die Meldung mit `breakingNews: true` im Nachrichten-Feed `api2u/homepage`; fehlt der Text trotzdem, versucht es JADE Touch bei der nächsten Abfrage erneut, ohne zweiten Warnton. Welche Meldung schon angekündigt wurde, merkt sich das Board im Flash, damit ein Neustart nicht erneut Alarm gibt. Die Nutzungsbedingungen der tagesschau-API erlauben höchstens 60 Abrufe pro Stunde und nur die private Nutzung.
-- **NINA-Warnungen:** Alle 2 Minuten liest JADE Touch `warnung.bund.de/api31/dashboard/<Regionalschlüssel>.json`, die Warnliste des Kreises, die auch die NINA-App nutzt (klein, aus einem CDN). Entwarnungen (`msgType: Cancel`) und Wetterwarnungen des DWD unterhalb von „Unwetter“ werden ausgelassen; angezeigt wird die schwerste, bei gleicher Schwere die neueste Warnung. Beschreibung und Handlungsempfehlung kommen aus `api31/warnings/<id>.json`, nur wenn die Warnung neu ist oder sich geändert hat. Den Regionalschlüssel ermittelt die Weboberfläche im Browser über die [OpenPLZ API](https://www.openplzapi.org) aus Ort oder Postleitzahl. Welche Warnung schon angekündigt wurde, merkt sich das Board im Flash.
-- **Witz des Tages:** Die Tagesnummer läuft mit einer zur Anzahl teilerfremden Schrittweite durch die Liste in `jokes.h`. So kommt jeden Tag ein anderer Witz, und keiner wiederholt sich, bevor alle dran waren.
-- **Zitat des Tages:** wie der Witz, mit anderer Schrittweite durch `quotes.h`, damit Witz und Zitat nicht im Gleichschritt wechseln.
-- **Geburtstag:** Die Liste `promis.h` erzeugt `tools/promis.py` auf einem Rechner mit Python 3, ohne Zusatzpakete (`python3 tools/promis.py`, dauert etwa eine Stunde, Zwischenstände landen in einem Cache). Für jeden Tag des Jahres liest es die Geburtenliste der deutschen Wikipedia (Feed „On this day“ von Wikimedia), fragt bei Wikidata ab, wer noch lebt und ein Foto hat, und ordnet nach den Aufrufen des deutschen Wikipedia-Artikels in den letzten zwölf Monaten, also danach, wer hierzulande bekannt ist. Diktatoren, Terroristen und für schwere Verbrechen Verurteilte stehen auf einer Ausschlussliste (`BLOCK` in `tools/promis.py`), dazu ein paar Namen nach eigener Wahl; wer will, ergänzt sie und lässt das Skript neu laufen. Übernommen werden die ersten fünf, deren Vorschaubild (250 Pixel breit) ein Baseline-JPEG ist; progressive JPEGs kann der Decoder auf dem ESP32 nicht lesen. Die Fotos lädt JADE Touch einmal am Tag von `upload.wikimedia.org` (je 15 bis 40 KB, im PSRAM) und zeichnet sie formatfüllend mit abgerundeten Ecken. Fehlt ein Foto, stehen dort die Initialen. Die Liste ist ein Schnappschuss: Wer seit dem letzten Lauf gestorben ist, steht noch darin, daher das Skript ab und zu neu laufen lassen.
-- **Speicherkarte:** microSD über den SD_MMC-Bus mit 4 Datenleitungen (CLK 38, CMD 40, D0–D3 39/41/48/47), FAT32. Die Karte wird beim Start eingebunden und, falls sie erst später eingesteckt wird, beim nächsten Aufruf der Weboberfläche. Der Decoder auf dem ESP32 (TJpgDec) liest nur Baseline-JPEGs; progressive JPEGs lehnt das Hochladen ab, auf der Karte liegende zeigt die Seite mit einem Hinweis. Große Fotos direkt auf der Karte gehen auch, das Entpacken dauert dann aber bis zu zwei Sekunden. Versteckte Dateien des Mac (`._001.jpg`) werden übersprungen.
-- **Tic-Tac-Toe-Musik:** Wird wie der Warnton auf dem Board berechnet. Die Melodien werden vorab komplett in den PSRAM gerechnet (`tunes.h`) und dann wie die Stimme abgespielt, so geht dem Lautsprecher nie der Nachschub aus. Der Sieg ist ein heller Glockenlauf (C-E-G-C, fast reiner Sinus, klingt aus wie angeschlagen), die Niederlage eine Posaune mit Grundton und vier Obertönen. Bei der Posaune wird der Klang in jedem Ton geöffnet und geschlossen („wah“), die Töne sacken leicht ab und der letzte wackelt mit 6 Hz.
-- **Warnton:** wird auf dem Board berechnet (Sinus mit zwei Obertönen, weiche Tonübergänge), kein Sprachdienst nötig. Die Sirene ebenso: ein weich übersteuerter Sinus (klingt wie ein Sirenenlautsprecher), dessen Tonhöhe beim „Wail“ in 2,5 Sekunden zwischen 600 und 1350 Hz auf- und abschwillt und beim „Yelp“ alle 0,3 Sekunden.
-- **Sprechtempo:** Die Google-Stimme lässt sich auf 115, 130 oder 145 % beschleunigen (Standard 115 %), ohne dass sie höher klingt. JADE Touch rafft sie mit WSOLA: Rahmen von 512 Samples werden im Abstand von Tempo × 256 gelesen und mit Hann-Fenster im Abstand von 256 überlagert, jeder Rahmen an der Stelle, die per Kreuzkorrelation am besten an den vorigen anschließt. Für den optionalen Sprachdienst gilt das Tempo nicht.
-- **Hochformat:** Alle Seiten haben ein eigenes Layout für 240 × 320 Pixel. Wo die Breite nicht reicht, rutschen Werte in eine zweite Zeile (Abfahrtszeiten, Abholtermine, Tiefsttemperaturen, Sekunden der Uhr), Diagramme gehen über die ganze Breite. Der Touch-Controller meldet in den Koordinaten des Panels; JADE Touch rechnet sie passend zur Drehung um.
-- **Speicherpflege:** Jeder HTTPS-Abruf belegt kurz etwa 45 KB, danach ist der Speicher wieder frei. Damit sich der Speicher über Tage nicht so zersplittert, dass keine verschlüsselte Verbindung mehr passt, prüft JADE Touch jede Minute den größten freien Block. Liegt er 10 Minuten lang unter 40 KB (oder der freie Speicher unter 60 KB), startet es neu, aber nie während einer Ansage oder einer frischen Meldung. Vorbeugend startet es nach 3 Tagen Laufzeit um 4 Uhr morgens neu. `/api/state` zeigt unter `sys` die Werte `heap`, `heapMin`, `heapBlock`, `heapBlockMin`, `psram` und `reset` (Grund des letzten Neustarts).
-- **Mikrofon:** Derselbe I²S-Bus liest parallel den ADC des ES8311 (eigener Empfangskanal, eigene Aufgabe). Pro Block von 1024 Samples wird der Effektivwert ohne Gleichanteil berechnet und in dB umgerechnet. Während einer Ansage und 1,5 Sekunden danach wird der Pegel ignoriert.
+- **[Der JADE-Sprachdienst](https://github.com/AndiCologne/JADE-Touch/wiki/Sprachdienst):** natürlicher klingende Stimmen über einen kleinen Dienst im Heimnetz
+- **[Schnittstellen](https://github.com/AndiCologne/JADE-Touch/wiki/Schnittstellen):** HTTP-Schnittstellen, z. B. für Screenshots, Vorlesen oder Automationen
+- **[Technische Details](https://github.com/AndiCologne/JADE-Touch/wiki/Technische-Details):** wie JADE Touch unter der Haube funktioniert
+- **[Projektstruktur](https://github.com/AndiCologne/JADE-Touch/wiki/Projektstruktur):** welche Datei wofür da ist
 
 ## Lizenz
 
