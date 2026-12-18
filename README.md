@@ -147,7 +147,7 @@ Technisch: Google liefert MP3 (24 kHz, mono) für höchstens etwa 200 Zeichen pr
 
 ## Mehr im Wiki
 
-- **[Der JADE-Sprachdienst](https://github.com/AndiCologne/JADE-Touch/wiki/Sprachdienst):** natürlicher klingende Stimmen über einen kleinen Dienst im Heimnetz
+- **[Der JADE-Sprachdienst](https://github.com/AndiCologne/JADE-Touch/wiki/Sprachdienst) (optional, für Bastler):** andere Stimmen über einen eigenen Rechner im Heimnetz; für den normalen Betrieb nicht nötig
 - **[Schnittstellen](https://github.com/AndiCologne/JADE-Touch/wiki/Schnittstellen):** HTTP-Schnittstellen, z. B. für Screenshots, Vorlesen oder Automationen
 - **[Technische Details](https://github.com/AndiCologne/JADE-Touch/wiki/Technische-Details):** wie JADE Touch unter der Haube funktioniert
 - **[Projektstruktur](https://github.com/AndiCologne/JADE-Touch/wiki/Projektstruktur):** welche Datei wofür da ist
