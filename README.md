@@ -13,6 +13,7 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 | **Uhrzeit und Datum** | Große Uhr mit Sekunden, Wochentag, Datum, Kalenderwoche | Zeitserver (NTP) |
 | **DSL-Leitung** | Synchronisierte Leitungsgeschwindigkeit im Down- und Upload | FRITZ!Box (UPnP, ohne Passwort) |
 | **Internet** | Latenz in Millisekunden mit Verlauf der letzten 15 Minuten, letzter Ausfall, Dauer der aktuellen Verbindung | FRITZ!Box (UPnP) und eigene Messung |
+| **Wetter (Übersicht)** | Alles zum Wetter auf einer Seite mit blauem Verlauf: Temperatur, Symbol, Beschreibung, gefühlte Temperatur, Wind, Tageshöchst- und Tiefstwert, Regenwahrscheinlichkeit und die nächsten vier Tage als Kacheln | [Open-Meteo](https://open-meteo.com) |
 | **Wetter aktuell** | Temperatur, Wettersymbol, Beschreibung, Tageshöchst- und Tiefstwert | [Open-Meteo](https://open-meteo.com) |
 | **3-Tage-Vorhersage** | Heute und die nächsten zwei Tage mit Symbol, Höchst- und Tiefstwert, Regenwahrscheinlichkeit | Open-Meteo |
 | **Regen** | „Regen erwartet in 5:11 Std.“ oder, wenn es schon regnet, wann er aufhört | Open-Meteo, 15-Minuten-Raster für 24 Stunden |
@@ -33,8 +34,11 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 
 Jede Seite lässt sich in der Weboberfläche ein- und ausschalten, hat eine eigene Anzeigedauer, und die Reihenfolge ist frei wählbar.
 
+Seit Version 1.4 ersetzt die **Wetter-Übersicht** die Seiten „Wetter aktuell“ und „3-Tage-Vorhersage“: Beim ersten Start nach dem Update ist sie eingeschaltet (12 Sekunden), die beiden alten Seiten sind aus. Wer sie lieber einzeln möchte, schaltet sie in der Weboberfläche wieder ein.
+
 <p>
 <img src="docs/bilder/touch-clock.png" alt="Uhrzeit" width="260">
+<img src="docs/bilder/touch-wetter.png" alt="Wetter (Übersicht)" width="260">
 <img src="docs/bilder/touch-now.png" alt="Wetter aktuell" width="260">
 <img src="docs/bilder/touch-dep.png" alt="Abfahrten" width="260">
 <img src="docs/bilder/touch-waste.png" alt="Müllabfuhr" width="260">
@@ -71,7 +75,7 @@ Beide Geräte können gleichzeitig im selben Netz laufen.
 
 - **Wischen** nach links blättert weiter, nach rechts zurück. Die Seite folgt dem Finger wie auf dem iPhone. Ein kurzer, schneller Wisch reicht auch.
 - **Vorlesen** (Taste unten rechts): liest die gezeigte Seite in ganzen Sätzen vor, zum Beispiel „In Köln sind es jetzt 6 Grad, bedeckt. Heute höchstens 6 und mindestens 2 Grad.“ Solange vorgelesen wird, bleibt die Seite stehen.
-- **Leuchte auf der Rückseite:** Während vorgelesen wird, leuchtet die RGB-LED hinten am Board sanft blau auf die Wand. Ihre Helligkeit folgt der Lautstärke der Stimme.
+- **Leuchte auf der Rückseite:** Während vorgelesen wird, leuchtet die RGB-LED hinten am Board sanft blau auf die Wand (im [Gehäuse](#gehäuse) durch ein Loch im Deckel). Ihre Helligkeit folgt der Lautstärke der Stimme.
 - **Stumm:** Während die Stimme spricht, wird aus „Vorlesen“ die Taste „Stumm“. Ein Tipp beendet die Ansage.
 - **Automatisch vorlesen:** Ist der Schalter in der Weboberfläche an, liest JADE Touch jede neue Seite vor. Im Nachtmodus bleibt es still. Am Display schaltet ein **langer Druck** auf die Taste das automatische Vorlesen ein oder aus. Ist es an, ist das Lautsprecher-Symbol blau. „Stumm“ schaltet es ebenfalls ab.
 - **Mehr zur Nachricht:** Tippen auf eine Nachricht zeigt die Überschrift mit dem Anreißertext der tagesschau (zwei bis vier Sätze, eine Seite). Die Seite bleibt so lange stehen, wie man im Schnitt zum Lesen braucht (etwa 180 Wörter pro Minute, 6 bis 45 Sekunden), danach geht es zur nächsten Nachricht. Erneutes Tippen führt zurück zur Überschrift. „Vorlesen“ liest dann auch den Text vor.
@@ -122,6 +126,24 @@ Die Variante FNK0104A (ohne Touch) zeigt die Seiten auch, kann aber nicht wische
 | Touch FT6336U (I²C `0x38`) | SDA 16, SCL 15, Reset 18 |
 | Audio ES8311 (I²C `0x18`, I²S) | MCLK 4, BCLK 5, WS 7, DOUT 8, DIN 6 (Mikrofon); Verstärker an GPIO 1 (LOW = an) |
 | RGB-LED (WS2812, Rückseite) | GPIO 42 |
+
+## Gehäuse
+
+<p>
+<img src="gehaeuse/rendering-vorne.png" alt="JADE Touch im Gehäuse, Vorderseite (Rendering)" width="400">
+<img src="gehaeuse/rendering-hinten.png" alt="JADE Touch im Gehäuse, Rückseite mit Schrauben und LED-Loch (Rendering)" width="400">
+</p>
+
+<sub>Renderings aus dem Druckmodell, keine Fotos.</sub>
+
+Im Ordner [`gehaeuse/`](gehaeuse) liegt ein Gehäuse zum 3D-Drucken als Bambu-Studio-Projekt (`jade-touch-gehaeuse.3mf`, Gehäuse und Deckel auf einer Platte, 0,2 mm Schichthöhe, PLA oder PETG). Platz ist für einen LiPo-Akku bis 35 × 35 × 15 mm, Lautsprecher und Mikrofon sind berücksichtigt, RESET und BOOT erreicht man mit einem Stift.
+
+Gegenüber der Vorlage geändert:
+
+- **Verschraubt statt gesteckt:** In den vier Ecken des Deckels sind Durchgangslöcher (Ø 2,3 mm) mit 4 mm tiefer Senkung für den Schraubenkopf (Ø 4,2 mm), im Gehäuse Kernlöcher (Ø 1,6 mm, 8 mm tief). Passend sind **M2 × 12** (M2 × 10 geht auch) mit selbstschneidendem Gewinde. Beim ersten Mal langsam eindrehen und nicht zu fest anziehen.
+- **Loch für die RGB-LED:** Ø 5 mm im Deckel genau über der LED, damit ihr Licht nach hinten auf die Wand fällt.
+
+**Vorlage:** [Housing for Freenove 2.8" ESP32 Display](https://makerworld.com/de/models/3625163-housing-for-freenove-2-8-esp32-display#profileId-4156258) von **KS** ([@user_1815138091](https://makerworld.com/de/@user_1815138091)) auf MakerWorld. Vielen Dank für das schöne Gehäuse! Die Vorlage steht unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), die geänderte Fassung im Ordner `gehaeuse/` deshalb ebenfalls.
 
 ## Installation
 
@@ -245,6 +267,7 @@ JADE-Touch/
 │   └── secrets.h        OTA-Passwort, nur lokal (nicht im Repository)
 ├── tools/
 │   └── promis.py        erzeugt promis.h aus Wikipedia und Wikidata
+├── gehaeuse/            3D-Druck-Gehäuse (Bambu Studio, CC BY-SA 4.0) und Renderings
 ├── sprachdienst/
 │   ├── jade_tts.py        Sprachdienst (Text → WAV)
 │   ├── jade-tts.service   systemd-Unit
@@ -303,4 +326,4 @@ curl -d 'text=Der Kaffee ist fertig.' http://jade-touch.local/api/speak
 
 ## Lizenz
 
-[MIT](LICENSE). Ausnahme: `es8311.cpp`, `es8311.h` und `es8311_reg.h` stehen unter Apache-2.0 (Espressif Systems).
+[MIT](LICENSE). Ausnahmen: `es8311.cpp`, `es8311.h` und `es8311_reg.h` stehen unter Apache-2.0 (Espressif Systems). Das Gehäuse im Ordner `gehaeuse/` steht unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), nach der [Vorlage von KS](https://makerworld.com/de/models/3625163-housing-for-freenove-2-8-esp32-display#profileId-4156258).
