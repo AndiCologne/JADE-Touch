@@ -1,6 +1,6 @@
 # JADE Touch – JADE mit Farbdisplay, Touch und Sprachausgabe
 
-JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprecher und Mikrofon auf Basis des **Freenove ESP32-S3 Display (FNK0104B)**. Es zeigt im Wechsel Uhrzeit, DSL-Geschwindigkeit und Internetverbindung, Wetter, Regen, Sonne, Abfahrten von Bus und Bahn, die Müllabfuhr, Nachrichten, Aktien und ETFs, einen Witz und ein Zitat des Tages und wer heute Geburtstag hat, mit Foto. Gegen JADE Touch kann man Tic-Tac-Toe spielen. Man blättert per Wischen, lässt sich jede Seite vorlesen, bei einer Eilmeldung der tagesschau ertönt ein Warnton und bei einer amtlichen Warnung für deine Region (NINA) eine Sirene. Eingestellt wird alles über eine Weboberfläche im Stil der iOS-Einstellungen.
+JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprecher und Mikrofon auf Basis des **Freenove ESP32-S3 Display (FNK0104B)**. Es zeigt im Wechsel Uhrzeit, DSL-Geschwindigkeit und Internetverbindung, Wetter, Regen, Luftqualität, Sonne, Abfahrten von Bus und Bahn (mit „Losgehen in 3 Min.“), die Müllabfuhr, Nachrichten, Aktien und ETFs, einen Witz und ein Zitat des Tages, wer heute Geburtstag hat, mit Foto, und was heute vor 25, 50 und 100 Jahren geschah. Gegen JADE Touch kann man Tic-Tac-Toe spielen. Man blättert per Wischen, lässt sich jede Seite vorlesen, bei einer Eilmeldung der tagesschau ertönt ein Warnton und bei einer amtlichen Warnung für deine Region (NINA) eine Sirene. Eingestellt wird alles über eine Weboberfläche im Stil der iOS-Einstellungen.
 
 > **Die kleine Schwester:** JADE Touch ist aus **[JADE](https://github.com/AndiCologne/JADE)** entstanden, dem Infodisplay für einen ESP8266 mit 0,96-Zoll-OLED. Seiten, Datenquellen und Weboberfläche sind weitgehend gleich, Hardware, Sketch, Bibliotheken und Installation aber verschieden.
 
@@ -12,13 +12,14 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 
 | Seite | Inhalt | Quelle |
 |---|---|---|
-| **Uhrzeit und Datum** | Große Uhr mit Sekunden, Wochentag, Datum, Kalenderwoche; wahlweise analog im Stil einer Bahnhofsuhr mit rotem Sekundenzeiger, darunter Wochentag und Datum | Zeitserver (NTP) |
+| **Uhrzeit und Datum** | Große Uhr mit Sekunden, Wochentag, Datum, Kalenderwoche; wahlweise analog im Stil einer Bahnhofsuhr mit rotem Sekundenzeiger, darunter Wochentag und Datum. Antippen wechselt zwischen digital und analog | Zeitserver (NTP) |
 | **DSL-Leitung** | Synchronisierte Leitungsgeschwindigkeit im Down- und Upload | FRITZ!Box (UPnP, ohne Passwort) |
 | **Internet** | Latenz in Millisekunden mit Verlauf der letzten 15 Minuten, letzter Ausfall, Dauer der aktuellen Verbindung | FRITZ!Box (UPnP) und eigene Messung |
 | **Wetter (Übersicht)** | Alles zum Wetter auf einer Seite mit blauem Verlauf: Temperatur, Symbol, Beschreibung, gefühlte Temperatur, Wind, Tageshöchst- und Tiefstwert, Regenwahrscheinlichkeit und die nächsten vier Tage als Kacheln | [Open-Meteo](https://open-meteo.com) |
+| **Luftqualität** | Europäischer Luftqualitätsindex als Zahl mit Farbampel und Bewertung (gut, mittel, mäßig, schlecht, sehr schlecht, extrem schlecht), darunter Feinstaub PM2,5 und PM10, Stickstoffdioxid und Ozon in µg/m³; alle 30 Minuten neu. Auf Wunsch leuchtet die LED auf der Rückseite in der Farbe der Ampel | [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) (CAMS Europa) |
 | **Regen** | „Regen erwartet in 5:11 Std.“ oder, wenn es schon regnet, wann er aufhört | Open-Meteo, 15-Minuten-Raster für 24 Stunden |
 | **Sonne** | Sonnenauf- und -untergang am Wetter-Standort, Tagbogen mit dem aktuellen Sonnenstand, verbleibende Helligkeit; nach Sonnenuntergang die Zeiten für morgen | Eigene Berechnung, ohne Internet |
-| **Abfahrten** | Bis zu drei Linien an deinen Haltestellen, jeweils in einer Richtung: nächste und übernächste Abfahrt als Uhrzeit, mit Verspätung, ausgefallene Fahrten werden ausgelassen | [Transitous](https://transitous.org) (offene Fahrplandaten mit Echtzeit) |
+| **Abfahrten** | Bis zu drei Linien an deinen Haltestellen, jeweils in einer Richtung: nächste und übernächste Abfahrt als Uhrzeit, mit Verspätung, ausgefallene Fahrten werden ausgelassen. Mit Fußweg und Puffer oben „Losgehen in 3 Min.“ für die nächste erreichbare Bahn; Abfahrten, die du nicht mehr schaffst, sind ausgegraut oder ausgeblendet | [Transitous](https://transitous.org) (offene Fahrplandaten mit Echtzeit) |
 | **Müllabfuhr** | Nächster Termin für Restmüll, Gelbe Tonne und Altpapier; „Morgen“ und „Heute“ werden hervorgehoben | Abfallkalender der [AWB Köln](https://www.awbkoeln.de) (nur Köln) |
 | **Nachricht 1–3** | Die drei Top-Meldungen aus dem Ausland, jede auf einer eigenen Seite; Antippen zeigt den Anreißertext | [tagesschau.de](https://www.tagesschau.de/ausland), RSS |
 | **Aktien** | Drei Aktien auf einer Seite (voreingestellt NVIDIA, Apple, Microsoft an Xetra in Euro): Kurs, Veränderung zum Vortag, Tagesverlauf; in der Weboberfläche änderbar | Yahoo Finance |
@@ -26,6 +27,7 @@ JADE Touch ist ein Infodisplay mit 2,8-Zoll-Farbdisplay, Touchscreen, Lautsprech
 | **Witz des Tages** | Jeden Tag ein anderer Witz, die Pointe hervorgehoben; über 90 Witze, keiner kommt doppelt, bevor alle dran waren | Im Sketch, ohne Internet |
 | **Zitat des Tages** | Jeden Tag ein anderes Zitat mit Quelle, über 100 Zitate, nur gut belegte (keine Internet-Zitate, die der angebliche Urheber nie gesagt hat) | Im Sketch, ohne Internet |
 | **Geburtstag** | Bekannte Menschen, die heute Geburtstag haben, mit Foto, Alter und Kurzbeschreibung; bis zu fünf pro Tag, bei jedem Erscheinen der Seite der nächste, Antippen blättert weiter | Liste im Sketch aus [Wikipedia](https://de.wikipedia.org) und [Wikidata](https://www.wikidata.org), Fotos von [Wikimedia Commons](https://commons.wikimedia.org) |
+| **Heute vor 25 / 50 / 100 Jahren** | Je ein Ereignis, das heute vor 25, 50 und 100 Jahren geschah, nacheinander. Gibt es im genauen Jahr keins, das aus dem nächstliegenden Jahr (bis zu drei Jahre daneben), dann mit oranger Marke „vor 27 Jahren“. Lange Texte werden umbrochen und in Teilen gezeigt („1/2“), Antippen blättert weiter | „Was geschah am …“ der [deutschen Wikipedia](https://de.wikipedia.org) (Wikimedia-Feed „On this day“), einmal am Tag, auf der Speicherkarte zwischengespeichert; ohne Internet aus einer Datei auf der Karte |
 | **Tic-Tac-Toe** | „Zum Spielen berühren“: du (X) gegen JADE (O). Gewinnst du, gibt es einen Glockenlauf, verlierst du, eine traurige Posaune, dazu einen frechen Spruch | – |
 | **Bilderrahmen** | Eigene Fotos von der microSD-Karte (Ordner `Photos`), bei jedem Durchlauf das nächste; Antippen blättert weiter. Hochladen direkt vom Handy über die Weboberfläche | microSD-Karte |
 | **QR-Code** | Code zum Abscannen, öffnet die Weboberfläche auf dem Handy | – |
@@ -65,6 +67,10 @@ Beide Geräte können gleichzeitig im selben Netz laufen.
 - **Eilmeldung:** Gibt die tagesschau eine Eilmeldung heraus, unterbricht JADE Touch die Anzeige, weckt das Display auch aus dem Standby und zeigt die Meldung mit rotem Etikett mindestens eine Minute lang. Dazu ertönt ein anschwellender Doppelton (880/660 Hz, in 4 Sekunden anschwellend; Lautstärke in drei Stufen einstellbar, unabhängig von der Stimme), die LED blinkt rot. Nachts bleibt der Ton aus. Danach wird die Meldung vorgelesen (Schalter „Meldung vorlesen“, auch für NINA-Warnungen; nachts nicht). Der Text kommt aus der Detaildatei der Eilmeldung und ist vollständig. Passt er nicht neben die Überschrift, zeigt die Seite erst Überschrift und ersten Satz und blättert dann von selbst durch den ganzen Text („2/5“ oben rechts); Antippen blättert weiter. Die Seite bleibt so lange stehen, wie man zum Lesen braucht. Anschließend bleibt die Seite in der Seitenfolge, bis die tagesschau die Eilmeldung zurücknimmt (höchstens drei Stunden). Ohne Eilmeldung ist die Seite unsichtbar.
 - **Tic-Tac-Toe:** Auf der Seite „Tic-Tac-Toe“ startet eine Berührung ein Spiel. Du bist X (blau) und tippst auf ein freies Feld, JADE ist O (orange) und überlegt kurz („Hmm, Moment …“). Wer anfängt, wechselt von Spiel zu Spiel. JADE spielt gut, übersieht aber ab und zu eine Drohung, du kannst also gewinnen. Bei deinem Sieg erklingt ein heller Glockenlauf ; gewinnt JADE, klagt eine Posaune („wah, wah, wah, waaah“), bei Unentschieden zuckt JADE mit den Schultern. Danach sagt JADE einen Spruch dazu (nachts nur Musik). Während des Spiels bleibt die Seite stehen. Nach Spielende geht es nach 20 Sekunden ohne Berührung mit den anderen Seiten weiter, ein angefangenes Spiel wartet eine Minute. Der Spielstand zählt bis zum nächsten Neustart. Die Musik spielt in der Lautstärke der Stimme.
 - **Geburtstag:** Antippen zeigt die nächste Person des Tages.
+- **Uhr:** Antippen wechselt zwischen digitaler Uhr und Bahnhofsuhr. Die Wahl bleibt auch nach einem Neustart erhalten (wie die Einstellung „Uhr“ in der Weboberfläche).
+- **Heute vor 25 / 50 / 100 Jahren:** Die drei Zeiträume erscheinen nacheinander, jeder mit blauer Marke („HEUTE VOR 25 JAHREN“) und dem Jahr rechts oben. Stammt das Ereignis aus einem Nachbarjahr, ist die Marke orange und nennt den echten Abstand („VOR 27 JAHREN“). Passt ein Text nicht auf einen Bildschirm, wird er in Teilen gezeigt („1/2“). Jeder Zeitraum bleibt mindestens die eingestellte Anzeigedauer stehen, lange Texte so lange, wie man zum Lesen braucht. Antippen springt zum nächsten Teil oder Zeitraum.
+- **Abfahrten:** Ist ein Fußweg eingestellt, steht oben „Losgehen in 3 Min. · 13 um 14:05“ für die nächste Bahn, die du noch erreichst (Abfahrt minus Fußweg minus Puffer). Ab einer Minute wird der Hinweis orange („Jetzt losgehen!“). Abfahrten, die du nicht mehr schaffst, werden grau (dann höchstens eine, damit die erste erreichbare immer zu sehen ist) oder gar nicht angezeigt.
+- **LED in Ampelfarbe:** Ist der Schalter unter „Luftqualität“ an, leuchtet die LED auf der Rückseite schwach in der Farbe des Luftqualitätsindex, solange das Display an ist. Nachts bleibt sie aus; Vorlesen, Warnton und Sirene haben Vorrang.
 - **Bilderrahmen:** Das Foto füllt den ganzen Bildschirm, Seitenpunkte und „Vorlesen“ sind hier ausgeblendet. Weicht sein Seitenverhältnis stark ab (Querformat-Foto auf dem Display im Hochformat), wird es ganz gezeigt, mit schwarzem Rand. Antippen zeigt das nächste Foto. Ohne Karte oder ohne Fotos ist die Seite unsichtbar.
 - Die **Punkte unten links** zeigen, auf welcher Seite du bist.
 - **Nachts** ist das Display gedimmt oder aus; eine Berührung macht es 30 Sekunden lang hell.
@@ -89,7 +95,9 @@ Erreichbar unter **http://jade-touch.local** (oder über die IP-Adresse auf der 
 - **Eilmeldungen und Warnungen:** Warnton (tagesschau) und Sirene (NINA) ein oder aus, Lautstärke (leise, mittel, laut), Meldung vorlesen, NINA-Region per Ort oder Postleitzahl, Unwetterwarnungen des DWD, Probemeldung und Probewarnung
 - **Aktien und ETFs:** Name und Kürzel (Yahoo Finance) der jeweils drei Werte
 - **Nachtmodus:** Zeitraum, Nachthelligkeit oder Display ganz aus
-- **Abfahrten, Müllabfuhr, Wetter-Standort** wie bei JADE
+- **Abfahrten** wie bei JADE, dazu **Fußweg zur Haltestelle** (0–30 Min., voreingestellt 5), **Puffer** (0–10 Min., voreingestellt 1) und ob nicht mehr erreichbare Abfahrten **ausgegraut oder ausgeblendet** werden
+- **Müllabfuhr, Wetter-Standort** wie bei JADE
+- **Luftqualität:** eigener Ort mit Name, Breiten- und Längengrad (voreingestellt Köln, 50,94 / 6,96), „Wetter-Standort übernehmen“, LED in Ampelfarbe
 - **Netzwerk:** FRITZ!Box, WLAN, Signal, Laufzeit, Firmware
 - **JADE neu starten** und **WLAN neu einrichten**
 
@@ -131,6 +139,13 @@ Gegenüber der Vorlage geändert:
 ## Installation
 
 Wie man die Firmware baut und aufspielt (Arduino CLI, Bibliotheken, Hochladen per USB und Updates per WLAN), steht im Wiki: **[Installation](https://github.com/AndiCologne/JADE-Touch/wiki/Installation)**.
+
+## Speicherkarte für „Heute vor …“
+
+Die Seite „Heute vor 25 / 50 / 100 Jahren“ braucht keine Karte, nutzt sie aber, wenn eine steckt (FAT32):
+
+- `/history/MM-DD.json`: Die Ereignisse des Tages von Wikipedia, legt JADE Touch selbst an. So wird jeder Tag nur einmal geladen, auch über Neustarts hinweg.
+- `/history/fallback.txt` (optional): Ereignisse für alle 366 Tage, eine Zeile pro Ereignis im Format `MM-DD|Jahr|Text`, nach Datum sortiert. Die Datei nimmt JADE Touch, wenn Wikipedia nicht erreichbar ist und für den Tag noch nichts auf der Karte liegt. Erzeugen mit `python3 tools/build_history.py` (Python 3 ohne Zusatzpakete, holt dieselben Daten von Wikipedia, etwa 4,5 MB, landet in `history/fallback.txt`), dann auf die Karte in den Ordner `history` kopieren.
 
 ## Erste Einrichtung
 

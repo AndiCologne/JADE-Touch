@@ -4,7 +4,7 @@
 // weather, 3-day forecast, rain countdown (Open-Meteo), sun, public transport departures (Transitous / MOTIS),
 // waste collection dates (AWB Köln), world news (tagesschau), QR code to the settings page, three shares and
 // three ETFs (Yahoo Finance), joke of the day, quote of the day, celebrity birthdays with photo, Tic-Tac-Toe against JADE,
-// NINA warnings, clock. New: swipe between pages, "Vorlesen" button reads the page aloud
+// NINA warnings, clock, "Heute vor 25 / 50 / 100 Jahren" (Wikipedia), air quality (Open-Meteo). New: swipe between pages, "Vorlesen" button reads the page aloud
 // (Google Translate voice, optionally a neural voice from the JADE speech service on the local network, see README).
 // Web settings at http://jade-touch.local (iOS Settings style). WLAN setup via hotspot "JADE-Touch-Setup".
 // Firmware updates over WLAN with ArduinoOTA (password in secrets.h).
@@ -104,7 +104,7 @@ bool PT = false;                            // portrait
 extern int FOOT_Y;                          // top of the footer (dots, button), see setOrientation
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.6";
+const char *FW_VERSION = "1.7";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -118,20 +118,26 @@ const unsigned long BREAK_EVERY = 2UL * 60000, BREAK_HOLD = 60000, BREAK_MAX = 3
 // flood centres and optionally severe weather from the DWD. The dashboard file is small and served from a CDN.
 const char *NINA_URL = "https://warnung.bund.de/api31/";
 const unsigned long NINA_EVERY = 2UL * 60000;
+// air quality of Open-Meteo (CAMS model, values per hour): every 30 minutes is plenty
+const unsigned long AIR_EVERY = 30UL * 60000;
+// "Heute vor ...": Wikipedia once a day, cached on the card; every 30 minutes only checks whether the day has changed
+const unsigned long HIST_EVERY = 30UL * 60000, HIST_RETRY = 10UL * 60000;
 const int NEWS_N = 3;
 const int MAX_STOPS = 3;
 
 // New pages go at the end of the enum so saved keys stay valid; the display order is cfg.order.
 enum { P_DSL, P_NET, P_RAIN, P_DEP, P_WASTE, P_NEWS1, P_NEWS2, P_NEWS3, P_QR, P_CLOCK, P_SUN, P_BREAK,
-       P_STOCKS, P_ETFS, P_JOKE, P_NINA, P_TTT, P_QUOTE, P_PROMI, P_PHOTO, P_WX, P_COUNT };
+       P_STOCKS, P_ETFS, P_JOKE, P_NINA, P_TTT, P_QUOTE, P_PROMI, P_PHOTO, P_WX, P_HIST, P_AIR, P_COUNT };
 const char *const PAGE_KEY[P_COUNT] = {"dsl", "net", "rain", "dep", "waste", "news1", "news2", "news3", "qr",
-                                       "clock", "sun", "break", "stocks", "etfs", "joke", "nina", "ttt", "quote", "promi", "photo", "wx"};
+                                       "clock", "sun", "break", "stocks", "etfs", "joke", "nina", "ttt", "quote", "promi", "photo", "wx",
+                                       "hist", "air"};
 const char *const PAGE_NAME[P_COUNT] = {"DSL-Leitung", "Internet", "Regen", "Abfahrten",
                                         "Müllabfuhr", "Nachricht 1", "Nachricht 2", "Nachricht 3", "QR-Code für Einstellungen",
                                         "Uhrzeit und Datum", "Sonne", "Eilmeldung", "Aktien", "ETFs", "Witz des Tages", "Warnung (NINA)",
-                                        "Tic-Tac-Toe", "Zitat des Tages", "Geburtstag", "Bilderrahmen", "Wetter (Übersicht)"};
-const uint8_t DEFAULT_ORDER[P_COUNT] = {P_NINA, P_BREAK, P_CLOCK, P_DSL, P_NET, P_WX, P_RAIN, P_SUN, P_DEP, P_WASTE,
-                                        P_NEWS1, P_NEWS2, P_NEWS3, P_STOCKS, P_ETFS, P_JOKE, P_QUOTE, P_PROMI, P_TTT, P_PHOTO, P_QR};
+                                        "Tic-Tac-Toe", "Zitat des Tages", "Geburtstag", "Bilderrahmen", "Wetter (Übersicht)",
+                                        "Heute vor 25 / 50 / 100 Jahren", "Luftqualität"};
+const uint8_t DEFAULT_ORDER[P_COUNT] = {P_NINA, P_BREAK, P_CLOCK, P_DSL, P_NET, P_WX, P_RAIN, P_AIR, P_SUN, P_DEP, P_WASTE,
+                                        P_NEWS1, P_NEWS2, P_NEWS3, P_STOCKS, P_ETFS, P_JOKE, P_QUOTE, P_PROMI, P_HIST, P_TTT, P_PHOTO, P_QR};
 // the shares and ETFs on the pages "Aktien" and "ETFs" (Yahoo Finance symbols, Xetra listings in euros), changeable in the web interface
 const int LIST_N = 6;
 const char *const LIST_SYM[LIST_N] = {"NVD.DE", "APC.DE", "MSF.DE", "EUNL.DE", "VWCE.DE", "SXR8.DE"};
@@ -196,6 +202,11 @@ struct Config {
   String ninaName = "Köln";
   bool ninaAlarm = true;             // siren for new warnings (at night only for severe dangers)
   bool ninaDwd = false;              // include severe weather warnings of the DWD
+  uint8_t walk = 5, buf = 1;         // Abfahrten: minutes on foot to the stop and spare minutes
+  bool depHide = false;              // departures that cannot be reached any more: false greyed out, true left out
+  String aqPlace = "Köln";           // Luftqualität: place name and coordinates (own setting, independent of the weather)
+  float aqLat = 50.94, aqLon = 6.96;
+  bool aqLed = false;                // rear LED shows the colour of the air quality index
 } cfg;
 
 void stopsFromJson(JsonArrayConst a) {
@@ -253,6 +264,7 @@ void setOrder(const String &keys) {
 void loadConfig() {
   for (int i = 0; i < P_COUNT; i++) { cfg.secs[i] = 7; cfg.pages[i] = true; cfg.order[i] = DEFAULT_ORDER[i]; }
   cfg.secs[P_WX] = 12;  // more to read than on the other pages
+  cfg.secs[P_HIST] = 8;  // per period (25, 50, 100 years); long texts get more time
   for (int i = 0; i < LIST_N; i++) { cfg.sym[i] = LIST_SYM[i]; cfg.symName[i] = LIST_NAME[i]; }
   prefs.begin("jade", true);
   String s = prefs.getString("cfg", "");
@@ -301,6 +313,13 @@ void loadConfig() {
   cfg.ninaName = d["ninaName"] | cfg.ninaName.c_str();
   cfg.ninaAlarm = d["ninaAlarm"] | cfg.ninaAlarm;
   cfg.ninaDwd = d["ninaDwd"] | cfg.ninaDwd;
+  cfg.walk = min(60, (int)(d["walk"] | (int)cfg.walk));
+  cfg.buf = min(30, (int)(d["buf"] | (int)cfg.buf));
+  cfg.depHide = d["depHide"] | cfg.depHide;
+  cfg.aqPlace = d["aqPlace"] | cfg.aqPlace.c_str();
+  cfg.aqLat = d["aqLat"] | cfg.aqLat;
+  cfg.aqLon = d["aqLon"] | cfg.aqLon;
+  cfg.aqLed = d["aqLed"] | cfg.aqLed;
 }
 
 void saveConfig() {
@@ -319,6 +338,8 @@ void saveConfig() {
   d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm; d["alertRead"] = cfg.alertRead; d["rate"] = cfg.rate; d["alarmVol"] = cfg.alarmVol; d["orient"] = cfg.orient; d["analog"] = cfg.analog;
   for (int i = 0; i < LIST_N; i++) { d["qs"][i]["s"] = cfg.sym[i]; d["qs"][i]["n"] = cfg.symName[i]; }
   d["ninaArs"] = cfg.ninaArs; d["ninaName"] = cfg.ninaName; d["ninaAlarm"] = cfg.ninaAlarm; d["ninaDwd"] = cfg.ninaDwd;
+  d["walk"] = cfg.walk; d["buf"] = cfg.buf; d["depHide"] = cfg.depHide;
+  d["aqPlace"] = cfg.aqPlace; d["aqLat"] = cfg.aqLat; d["aqLon"] = cfg.aqLon; d["aqLed"] = cfg.aqLed;
   String s;
   serializeJson(d, s);
   prefs.begin("jade", false);
@@ -342,6 +363,9 @@ int photoShow = 0;                  // photo shown, moves on each time the page 
 uint32_t photosVer = 0;             // changes whenever the list changes (for the picture cache)
 uint32_t memBlockMin = UINT32_MAX;  // smallest "largest free block" since the start (for /api/state)
 NinaData nina;
+HistData hist;
+AirData air;
+volatile unsigned long nextHist = 6000, nextAir = 2000;
 struct TttGame {
   bool on = false;
   int8_t b[9] = {};                 // 0 free, 1 you, 2 JADE
@@ -443,6 +467,40 @@ void typographyToLatin1(String &t) {
   const char *const to[] = {"\"", "\"", "\"", "'", "'", "'", "-", "-", "...", " ", "\"", "&", "'", "'", "<", ">"};
   for (unsigned k = 0; k < sizeof from / sizeof from[0]; k++) t.replace(from[k], to[k]);
   t.trim();
+}
+
+// After typographyToLatin1, for texts from anywhere (Wikipedia names: Dvořák, Ceaușescu, Łódź): letters of Latin
+// Extended-A lose their accent, a few signs are spelled out, everything else outside Latin-1 is left out. Umlauts,
+// ß, é etc. are Latin-1 and stay as they are (UTF-8, which LovyanGFX decodes for the U8g2 fonts).
+void fontSafe(String &t) {
+  static const char EXT_A[] = "AaAaAaCcCcCcCcDd" "DdEeEeEeEeEeGgGg" "GgGgHhHhIiIiIiIi" "IiJjJjKkkLlLlLlL"
+                              "lLlNnNnNnnNnOoOo" "OoOoRrRrRrSsSsSs" "SsTtTtTtUuUuUuUu" "UuUuWwYyYZzZzZzs";  // U+0100..U+017F
+  String o;
+  o.reserve(t.length());
+  const char *s = t.c_str();
+  unsigned n = t.length();
+  for (unsigned i = 0; i < n;) {
+    uint8_t c = s[i];
+    unsigned len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+    if (!len || i + len > n) { i++; continue; }  // broken UTF-8
+    uint32_t cp = len == 1 ? c : len == 2 ? (c & 0x1F) : len == 3 ? (c & 0x0F) : (c & 0x07);
+    for (unsigned k = 1; k < len; k++) cp = cp << 6 | (s[i + k] & 0x3F);
+    if (cp < 0x20 || cp == 0x7F) o += ' ';                              // line breaks, tabs
+    else if (cp == 0xAD) {}                                             // soft hyphen
+    else if (cp < 0x100) o.concat(s + i, len);                          // ASCII and Latin-1: in the fonts
+    else if (cp < 0x180) o += EXT_A[cp - 0x100];
+    else if (cp >= 0x218 && cp <= 0x21B) o += "SsTt"[cp - 0x218];      // Romanian Ș ș Ț ț
+    else if ((cp >= 0x2010 && cp <= 0x2015) || cp == 0x2212) o += '-';  // dashes, minus
+    else if ((cp >= 0x2000 && cp <= 0x200A) || cp == 0x202F) o += ' ';  // thin and other spaces
+    else if (cp == 0x2018 || cp == 0x2019 || cp == 0x201A || cp == 0x2032 || cp == 0x02BB || cp == 0x02BC) o += '\'';
+    else if (cp == 0x201C || cp == 0x201D || cp == 0x201E || cp == 0x2033) o += '"';
+    else if (cp == 0x2026) o += "...";
+    else if (cp == 0x20AC) o += "Euro";
+    i += len;
+  }
+  while (o.indexOf("  ") >= 0) o.replace("  ", " ");
+  o.trim();
+  t = o;
 }
 
 template <class T> bool fail(T &d, const String &err) { Lock l; d.err = err; return false; }
@@ -1054,9 +1112,9 @@ bool fetchDepartures(int i) {
     bool dup = false;  // the timetable data sometimes lists the same departure twice (two trip ids)
     for (int m = 0; m < D.n; m++) dup |= D.t[m] == t;
     if (dup) continue;
-    int k = D.n < 4 ? D.n++ : 4;
-    while (k > 0 && D.t[k - 1] > t) { if (k < 4) D.t[k] = D.t[k - 1]; k--; }
-    if (k < 4) D.t[k] = t;
+    int k = D.n < DEP_MAX ? D.n++ : DEP_MAX;
+    while (k > 0 && D.t[k - 1] > t) { if (k < DEP_MAX) D.t[k] = D.t[k - 1]; k--; }
+    if (k < DEP_MAX) D.t[k] = t;
   }
   D.has = true; D.okMs = millis(); D.err = "";
   Lock l;
@@ -1074,11 +1132,264 @@ int depTimes(int i, time_t *out, int max) {
   return n;
 }
 
-String depText(int i, const char *sep = "  ") {
+// Walk to the stop: a departure is reachable if it leaves at least walk + spare minutes from now
+long depLead() { return ((long)cfg.walk + cfg.buf) * 60; }
+bool depReach(time_t t, time_t now) { return t >= now + depLead(); }
+
+// the departures shown for stop i (at most max), ok[k] = reachable. "Ausblenden": only reachable ones.
+// "Ausgrauen": from now on, but of those that cannot be reached any more only the last one, so the first reachable
+// departure is always among the two shown.
+int depShown(int i, time_t *out, bool *ok, int max) {
+  time_t all[DEP_MAX];
+  int n = depTimes(i, all, DEP_MAX), first = 0;
+  time_t now = time(nullptr);
+  while (first < n && !depReach(all[first], now)) first++;
+  int k = 0;
+  for (int j = cfg.depHide ? first : std::max(0, first - 1); j < n && k < max; j++, k++) {
+    out[k] = all[j];
+    ok[k] = depReach(all[j], now);
+  }
+  return k;
+}
+
+// the next departure that can still be reached, over all stops; false if there is none
+bool nextLeave(time_t &t, int &stop) {
+  time_t now = time(nullptr);
+  stop = -1;
+  for (int i = 0; i < cfg.nStops; i++) {
+    time_t all[DEP_MAX];
+    int n = depTimes(i, all, DEP_MAX);
+    for (int k = 0; k < n; k++)
+      if (depReach(all[k], now)) {
+        if (stop < 0 || all[k] < t) { t = all[k]; stop = i; }
+        break;
+      }
+  }
+  return stop >= 0;
+}
+
+String depText(int i, const char *sep = "  ") {  // unreachable departures in brackets
   time_t t[2];
-  int n = depTimes(i, t, 2);
+  bool ok[2];
+  int n = depShown(i, t, ok, 2);
   if (!n) return "-";
-  return n == 1 ? hhmm(t[0]) : hhmm(t[0]) + sep + hhmm(t[1]);
+  String s;
+  for (int k = 0; k < n; k++) s += (k ? String(sep) : String("")) + (ok[k] ? hhmm(t[k]) : "(" + hhmm(t[k]) + ")");
+  return s;
+}
+
+// ---- Heute vor 25 / 50 / 100 Jahren: events of the day from the German Wikipedia ("Was geschah am ...", the
+// Wikimedia "On this day" feed). The feed is large (about 750 KB with all the linked articles); a filter keeps only
+// year and text of each event (about 20 KB), in PSRAM. The result goes to the card (/history/MM-DD.json) so it is
+// fetched once a day. Without internet: the last download for this day, else /history/fallback.txt (MM-DD|year|text,
+// made by tools/build_history.py).
+const int HIST_AGO[HIST_N] = {25, 50, 100};
+const int HIST_NEAR = 3;  // without an event in the exact year: the nearest year up to 3 years off
+const char *HIST_DIR = "/history";
+int histPos = 0;          // screen of the page being shown (period and text part), see histScreens
+
+struct PsramAllocator : ArduinoJson::Allocator {  // JsonDocument memory in PSRAM instead of the internal heap
+  void *allocate(size_t n) override { return ps_malloc(n); }
+  void deallocate(void *p) override { free(p); }
+  void *reallocate(void *p, size_t n) override { return ps_realloc(p, n); }
+  static Allocator *instance() { static PsramAllocator a; return &a; }
+};
+
+// Reads a stream in blocks for ArduinoJson (which asks for one byte at a time: slow on TLS and on the card)
+struct BlockReader {
+  Stream &s;
+  uint8_t b[1024];
+  int n = 0, i = 0;
+  explicit BlockReader(Stream &st) : s(st) {}
+  int read() {
+    if (i >= n) {
+      i = 0;
+      n = s.readBytes(b, sizeof b);  // waits up to the stream timeout
+      if (n <= 0) { n = 0; return -1; }
+    }
+    return b[i++];
+  }
+  size_t readBytes(char *dst, size_t len) {
+    size_t k = 0;
+    for (int c; k < len && (c = read()) >= 0;) dst[k++] = (char)c;
+    return k;
+  }
+};
+
+bool histDownload(int mon, int mday, JsonDocument &d, int &code) {
+  WiFiClientSecure c;
+  c.setInsecure();
+  HTTPClient h;
+  h.setConnectTimeout(5000);
+  h.setTimeout(15000);
+  h.useHTTP10(true);
+  char url[96];
+  snprintf(url, sizeof url, "https://api.wikimedia.org/feed/v1/wikipedia/de/onthisday/events/%02d/%02d", mon, mday);
+  if (!h.begin(c, url)) { code = -100; return false; }
+  h.setUserAgent(WIKI_UA);  // Wikimedia asks for a telling user agent
+  code = h.GET();
+  if (code != 200) { h.end(); return false; }
+  JsonDocument f;
+  f["events"][0]["year"] = true;
+  f["events"][0]["text"] = true;
+  BlockReader r(h.getStream());
+  DeserializationError e = deserializeJson(d, r, DeserializationOption::Filter(f), DeserializationOption::NestingLimit(20));
+  h.end();
+  if (e || !d["events"].is<JsonArray>() || !d["events"].size()) { code = -200; return false; }
+  return true;
+}
+
+bool histLoad(const String &path, JsonDocument &d) {
+  File f = SD_MMC.open(path);
+  if (!f) return false;
+  BlockReader r(f);
+  bool ok = !deserializeJson(d, r) && d["events"].is<JsonArray>() && d["events"].size();
+  f.close();
+  return ok;
+}
+
+void histSave(const String &path, const JsonDocument &d) {
+  if (!SD_MMC.exists(HIST_DIR)) SD_MMC.mkdir(HIST_DIR);
+  File f = SD_MMC.open(path, FILE_WRITE);
+  if (!f) return;
+  serializeJson(d, f);
+  f.close();
+}
+
+// the lines "MM-DD|year|text" for one day from /history/fallback.txt (sorted by date, several MB):
+// binary search on the file position for the first line of the day, then read on line by line
+bool histFallback(const char *mmdd, JsonDocument &d) {
+  File f = SD_MMC.open(String(HIST_DIR) + "/fallback.txt");
+  if (!f) return false;
+  size_t lo = 0, hi = f.size();  // lo: start of a line before the day (or 0)
+  while (hi - lo > 4096) {
+    size_t mid = lo + (hi - lo) / 2;
+    f.seek(mid);
+    f.readStringUntil('\n');
+    size_t at = f.position();
+    if (at >= hi) { hi = mid; continue; }
+    if (f.readStringUntil('|').compareTo(mmdd) < 0) lo = at;
+    else hi = mid;
+  }
+  f.seek(lo);
+  JsonArray ev = d["events"].to<JsonArray>();
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    if (line.length() < 8 || line[5] != '|') continue;
+    int c = line.substring(0, 5).compareTo(mmdd);
+    if (c < 0) continue;
+    if (c > 0) break;
+    int bar = line.indexOf('|', 6);
+    if (bar < 0) continue;
+    line.trim();  // \r of Windows line ends
+    JsonObject o = ev.add<JsonObject>();
+    o["year"] = line.substring(6, bar).toInt();
+    o["text"] = line.substring(bar + 1);
+  }
+  f.close();
+  return ev.size() > 0;
+}
+
+// per period: the event in the year wanted, else the nearest year up to HIST_NEAR off; of several the shortest text
+// (fits the display best)
+void histPick(JsonArrayConst ev, int yearNow, HistData &h) {
+  for (int k = 0; k < HIST_N; k++) {
+    int want = yearNow - HIST_AGO[k], bestD = HIST_NEAR + 1;
+    size_t bestLen = 0;
+    const char *best = nullptr;
+    for (JsonObjectConst o : ev) {
+      int y = o["year"] | 0, dist = abs(y - want);
+      const char *t = o["text"] | "";
+      size_t len = strlen(t);
+      if (!y || !len || dist > HIST_NEAR) continue;
+      if (dist < bestD || (dist == bestD && len < bestLen)) { bestD = dist; bestLen = len; best = t; h.year[k] = y; }
+    }
+    h.text[k] = best ? String(best) : String("");
+    if (!best) h.year[k] = 0;
+    typographyToLatin1(h.text[k]);
+    fontSafe(h.text[k]);
+  }
+}
+
+bool fetchHistory() {
+  if (!clockValid()) return fail(hist, "Uhrzeit fehlt");
+  time_t now = time(nullptr);
+  struct tm l;
+  localtime_r(&now, &l);
+  long day = today();
+  { Lock lk; if (hist.has && hist.day == day && !hist.offline) return true; }  // done for today
+  char mmdd[6], stamp[11];
+  snprintf(mmdd, sizeof mmdd, "%02d-%02d", l.tm_mon + 1, l.tm_mday);
+  strftime(stamp, sizeof stamp, "%Y-%m-%d", &l);
+  String cache = String(HIST_DIR) + "/" + mmdd + ".json", src, err;
+  JsonDocument d(PsramAllocator::instance());
+  bool fresh = sdOk && histLoad(cache, d) && String(d["d"] | "") == stamp;  // already downloaded today (restart)
+  if (fresh) src = "Wikipedia, von der Karte";
+  else {
+    d.clear();
+    int code = 0;
+    if (histDownload(l.tm_mon + 1, l.tm_mday, d, code)) {
+      fresh = true;
+      src = "Wikipedia";
+      d["d"] = stamp;
+      if (sdOk) histSave(cache, d);
+    } else {
+      err = code == -200 ? String("Antwort unlesbar") : code > 0 ? "HTTP " + String(code) : String("Wikipedia nicht erreichbar");
+      d.clear();
+      if (sdOk && histLoad(cache, d)) src = "Karte, Download vom " + String(d["d"] | "?");
+      else {
+        d.clear();
+        if (sdOk && histFallback(mmdd, d)) src = "Karte, fallback.txt";
+      }
+    }
+  }
+  if (!src.length()) return fail(hist, sdOk ? err : err + ", keine Karte");
+  HistData h;
+  histPick(d["events"].as<JsonArrayConst>(), l.tm_year + 1900, h);
+  h.has = true; h.okMs = millis(); h.day = day; h.offline = !fresh; h.src = src;
+  h.err = fresh ? String("") : err;
+  Lock lk;
+  hist = h;
+  return fresh;  // offline: try Wikipedia again in HIST_RETRY
+}
+
+// ---- Luftqualität: European Air Quality Index (EAQI) and pollutants from Open-Meteo (CAMS Europe), plain HTTP
+// like the weather (no TLS memory needed)
+const int AQI_N = 6;
+const int AQI_TOP[AQI_N - 1] = {20, 40, 60, 80, 100};  // upper end of each class, the last one is open
+const char *const AQI_TEXT[AQI_N] = {"Gut", "Mittel", "Mäßig", "Schlecht", "Sehr schlecht", "Extrem schlecht"};
+const uint32_t AQI_COL[AQI_N] = {0x50F0E6, 0x50CCAA, 0xF0E641, 0xFF5050, 0x960032, 0x7D2181};  // colours of the EEA
+int aqiClass(int a) { int k = 0; while (k < AQI_N - 1 && a > AQI_TOP[k]) k++; return k; }
+
+bool fetchAir() {
+  float lat, lon;
+  { Lock l; lat = cfg.aqLat; lon = cfg.aqLon; }
+  WiFiClient c;
+  HTTPClient h;
+  h.setTimeout(8000);
+  h.useHTTP10(true);
+  String url = "http://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + String(lat, 4) + "&longitude=" + String(lon, 4) +
+               "&current=european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone&timezone=Europe%2FBerlin";
+  if (!h.begin(c, url)) return fail(air, "Adresse ungültig");
+  int code = h.GET();
+  if (code != 200) { h.end(); return fail(air, "HTTP " + String(code)); }
+  JsonDocument f;
+  for (const char *k : {"time", "european_aqi", "pm2_5", "pm10", "nitrogen_dioxide", "ozone"}) f["current"][k] = true;
+  JsonDocument d;
+  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(f));
+  h.end();
+  JsonObjectConst cur = d["current"];
+  if (e || cur["european_aqi"].isNull()) return fail(air, "Antwort unlesbar");
+  AirData a;
+  a.aqi = cur["european_aqi"] | -1;
+  a.pm25 = cur["pm2_5"] | 0.0f; a.pm10 = cur["pm10"] | 0.0f;
+  a.no2 = cur["nitrogen_dioxide"] | 0.0f; a.o3 = cur["ozone"] | 0.0f;
+  String t = cur["time"] | "";
+  a.time = t.length() >= 16 ? t.substring(11, 16) : String("");  // "2026-12-22T11:00"
+  a.has = true; a.okMs = millis(); a.err = "";
+  Lock l;
+  air = a;
+  return true;
 }
 
 // ---------------- formatting ----------------
@@ -1265,12 +1576,21 @@ String speechText(int p) {
     case P_DEP: {
       if (cfg.nStops == 0) return "Es ist keine Haltestelle eingerichtet.";
       String s = "Die nächsten Abfahrten. ";
+      time_t lt0;
+      int ls;
+      if (depLead() > 0 && clockValid() && nextLeave(lt0, ls)) {  // "Losgehen in 3 Minuten, für die Linie 13 um 14:05."
+        long m = (lt0 - depLead() - now) / 60;
+        s = (m <= 0 ? String("Jetzt losgehen") : "Losgehen in " + String(m) + (m == 1 ? " Minute" : " Minuten")) + ", für " +
+            (cfg.stops[ls].line.length() ? "die Linie " + cfg.stops[ls].line : String("die Bahn")) + " um " + sayTime(lt0) + ". " + s;
+      }
       for (int i = 0; i < cfg.nStops; i++) {
         time_t t[2];
-        int n = depTimes(i, t, 2);
+        bool ok[2];
+        int n = depShown(i, t, ok, 2);
+        if (n && !ok[0]) { t[0] = t[1]; n--; }  // read only departures that can be reached
         const Stop &st = cfg.stops[i];
         s += (st.line.length() ? "Linie " + st.line : String("")) + " ab " + st.name + ": ";
-        if (!n) s += "keine Abfahrt bekannt. ";
+        if (!n) s += "keine erreichbare Abfahrt bekannt. ";
         else if (n == 1) s += "um " + sayTime(t[0]) + ". ";
         else s += "um " + sayTime(t[0]) + " und um " + sayTime(t[1]) + ". ";
       }
@@ -1336,6 +1656,24 @@ String speechText(int p) {
       return "Tic-Tac-Toe gegen JADE. Berühre das Display, und wir spielen." +
              (tttPlayed() ? " Bisher steht es " + String(ttt.won) + " zu " + String(ttt.lost) + (ttt.won > ttt.lost ? " für dich." : ttt.won < ttt.lost ? " für mich." : ".")
                           : String(""));
+    case P_HIST: {
+      if (!hist.has) return "Die Ereignisse des Tages werden noch geladen.";
+      String s;
+      for (int k = 0; k < HIST_N; k++) {
+        if (!hist.year[k]) continue;
+        int ago = lt.tm_year + 1900 - hist.year[k];
+        s += String(s.length() ? "Vor " : "Heute vor ") + ago + " Jahren, " + hist.year[k] + ": " + hist.text[k] + " ";
+      }
+      return s.length() ? s : String("Für heute ist kein Ereignis bekannt.");
+    }
+    case P_AIR: {
+      if (!air.has) return "Die Werte der Luftqualität werden noch geladen.";
+      String q = AQI_TEXT[aqiClass(air.aqi)];
+      q.toLowerCase();
+      return "Die Luftqualität in " + cfg.aqPlace + " ist " + q + ", Index " + String(air.aqi) +
+             ". Feinstaub PM 2,5: " + fmtNum(air.pm25, 1, false) + ", PM 10: " + fmtNum(air.pm10, 1, false) + ", Stickstoffdioxid " +
+             fmtNum(air.no2, 0, false) + " und Ozon " + fmtNum(air.o3, 0, false) + " Mikrogramm pro Kubikmeter.";
+    }
     case P_QR:
       return "Die Einstellungen öffnest du im Browser unter " + String(HOSTNAME) + " Punkt local, oder mit der Adresse " + WiFi.localIP().toString() +
              ". Oder scanne einfach den QR-Code mit dem Handy.";
@@ -2067,8 +2405,25 @@ void pageDep() {
   bool any = false;
   for (int i = 0; i < cfg.nStops; i++) any |= deps[i].has;
   if (!any) return noData(deps[0].err);
-  // portrait: name on the first line, departure times on the second
-  int gap = PT ? (cfg.nStops <= 2 ? 96 : 78) : cfg.nStops <= 2 ? 62 : 52, top = PT ? (cfg.nStops <= 2 ? 96 : 80) : cfg.nStops <= 2 ? 92 : 82;
+  // with a walk to the stop: "Losgehen in 3 Min." for the next departure that can still be reached, below the title
+  bool walk = depLead() > 0 && clockValid();
+  if (walk) {
+    time_t t;
+    int st;
+    if (nextLeave(t, st)) {
+      long m = (t - depLead() - time(nullptr)) / 60;
+      String go = m <= 0 ? String("Jetzt losgehen!") : "Losgehen in " + String(m) + " Min.";
+      String full = go + "  \xC2\xB7  " + (cfg.stops[st].line.length() ? cfg.stops[st].line + " um " : String("um ")) + hhmm(t);
+      if (tw(full, &fB14) + 20 <= LW) go = full;
+      bool now = m <= 1;  // hurry: orange
+      G->fillSmoothRoundRect(14, 38, tw(go, &fB14) + 20, 24, 12, now ? C_ORANGE : C_CELL2);
+      txt(go, 24, 55, &fB14, now ? C_INK : C_LBL);
+    }
+  }
+  // portrait: name on the first line, departure times on the second; the "Losgehen" line pushes the rows down a little
+  int gap, top;
+  if (PT) { gap = cfg.nStops <= 2 ? 96 : walk ? 72 : 78; top = cfg.nStops <= 2 ? (walk ? 110 : 96) : walk ? 94 : 80; }
+  else { gap = cfg.nStops <= 2 ? 62 : walk ? 50 : 52; top = cfg.nStops <= 2 ? (walk ? 100 : 92) : walk ? 90 : 82; }
   for (int i = 0; i < cfg.nStops; i++) {
     int base = top + i * gap;
     const Stop &s = cfg.stops[i];
@@ -2077,17 +2432,19 @@ void pageDep() {
     G->fillSmoothRoundRect(14, base - 26, bw, 34, 6, C_LBL);
     txtC(ln, 14 + bw / 2, base, &fB20, C_INK);
     time_t t[2];
-    int n = depTimes(i, t, 2);
+    bool ok[2] = {true, true};
+    int n = depShown(i, t, ok, 2);
     String t1 = n ? hhmm(t[0]) : String(deps[i].has ? "-" : "?"), t2 = n > 1 ? hhmm(t[1]) : String("");
+    uint32_t c1 = n && !ok[0] ? C_TER : C_LBL, c2 = n > 1 && !ok[1] ? C_TER : C_SEC;  // cannot be reached any more: greyed out
     int w2 = t2.length() ? tw(t2, &fR17) + 10 : 0;
     int w1 = tw(t1, &fB20);
     if (PT) {
-      txt(t1, 14 + bw + 8, base + 32, &fB20, C_LBL);
-      if (w2) txt(t2, 14 + bw + 8 + w1 + 12, base + 31, &fR17, C_SEC);
+      txt(t1, 14 + bw + 8, base + 32, &fB20, c1);
+      if (w2) txt(t2, 14 + bw + 8 + w1 + 12, base + 31, &fR17, c2);
       w1 = w2 = 0;  // the name gets the whole line
     } else {
-      if (w2) txtR(t2, XR, base - 1, &fR17, C_SEC);
-      txtR(t1, XR - w2, base, &fB20, C_LBL);
+      if (w2) txtR(t2, XR, base - 1, &fR17, c2);
+      txtR(t1, XR - w2, base, &fB20, c1);
     }
     // stop name, abbreviated with a period if it does not fit
     String nm = s.name;
@@ -2923,6 +3280,127 @@ void pageQr() {
   txt(WiFi.localIP().toString(), x, 176, &fR14, C_LBL);
 }
 
+// ---- Heute vor 25 / 50 / 100 Jahren: one period per screen. A text that does not fit even in the small font is
+// split into parts ("1/2"). The screens follow each other on their own; a tap goes to the next one.
+const int HIST_TOP = 46;
+int histBottom() { return H - 40; }
+static const lgfx::IFont *const HIST_FONT[] = {&fR20, &fR17, &fR14};
+int histPitch(const lgfx::IFont *f) { G->setFont(f); return G->fontHeight() * 4 / 5 + 2; }
+
+// lines of period k in the largest font in which the whole text fits on one screen, else in the smallest one (parts)
+int histLines(int k, String *lines, int &font) {
+  int n = 0;
+  for (font = 0; font < 3; font++) {
+    int per = (histBottom() - HIST_TOP) / histPitch(HIST_FONT[font]);
+    if (wrap(hist.text[k], LW, font < 2 ? per : TEXT_MAX, lines, n, HIST_FONT[font]) && n <= per) return n;
+  }
+  font = 2;
+  return n;
+}
+
+// the screens of the page: period, part and display time. Remembers the result until the text or the size changes.
+const HistScreens &histScreens() {
+  static HistScreens s;
+  static unsigned long lastOk = 1;
+  static int lastW = 0, lastSecs = 0;
+  if (hist.okMs == lastOk && W == lastW && cfg.secs[P_HIST] == lastSecs) return s;
+  lastOk = hist.okMs; lastW = W; lastSecs = cfg.secs[P_HIST];
+  s.n = 0;
+  static String lines[TEXT_MAX];
+  for (int k = 0; k < HIST_N && hist.has; k++) {
+    int font, n = histLines(k, lines, font), per = (histBottom() - HIST_TOP) / histPitch(HIST_FONT[font]);
+    int parts = max(1, (n + per - 1) / per), words = 1;
+    for (unsigned i = 0; i < hist.text[k].length(); i++) words += hist.text[k][i] == ' ';
+    // the set time per period, or as long as it takes to read (about 180 words a minute), shared by the parts
+    unsigned long t = max(cfg.secs[P_HIST] * 1000UL, words * 60000UL / 180 + 2000);
+    for (int p = 0; p < parts && s.n < HIST_SCR; p++, s.n++) {
+      s.k[s.n] = k; s.part[s.n] = p; s.parts[s.n] = parts;
+      s.ms[s.n] = max(5000UL, t / parts);
+    }
+  }
+  if (!s.n) { s.n = 1; s.k[0] = 0; s.part[0] = 0; s.parts[0] = 1; s.ms[0] = cfg.secs[P_HIST] * 1000UL; }
+  return s;
+}
+unsigned long histMsBefore(int pos) {  // display time of the screens before pos
+  const HistScreens &s = histScreens();
+  unsigned long t = 0;
+  for (int i = 0; i < pos && i < s.n; i++) t += s.ms[i];
+  return t;
+}
+
+void pageHist() {
+  if (!hist.has) { header("Heute vor ... Jahren"); return noData(hist.err); }
+  const HistScreens &s = histScreens();
+  int pos = constrain(histPos, 0, s.n - 1), k = s.k[pos], year = hist.year[k];
+  time_t now = time(nullptr);
+  struct tm l;
+  localtime_r(&now, &l);
+  int want = l.tm_year + 1900 - HIST_AGO[k], ago = year ? l.tm_year + 1900 - year : HIST_AGO[k];
+  // label: blue for the exact year, orange when the event is from a neighbouring year ("vor 27 Jahren")
+  bool exact = !year || year == want;
+  String right = year ? String(year) : String("");
+  if (s.parts[pos] > 1) right += "  " + String(s.part[pos] + 1) + "/" + s.parts[pos];
+  int room = LW - tw(right, &fR17) - 12 - 20;  // for the label text, beside year and part
+  String badge = String(k || pos ? "VOR " : "HEUTE VOR ") + ago + " JAHREN";
+  const lgfx::IFont *bf = &fB14;
+  if (tw(badge, bf) > room) badge = "VOR " + String(ago) + " JAHREN";
+  if (tw(badge, bf) > room) bf = &fB11;
+  int w = tw(badge, bf) + 20;
+  G->fillSmoothRoundRect(14, 10, w, 26, 7, exact ? C_BLUE : C_ORANGE);
+  txt(badge, 24, bf == &fB14 ? 29 : 28, bf, exact ? C_LBL : C_INK);
+  txtR(right, XR, 29, &fR17, C_SEC);
+  if (!year) {
+    txtC("Kein Ereignis", XC, 112 + DY, &fB20, C_LBL);
+    txtC("zwischen " + String(want - HIST_NEAR) + " und " + String(want + HIST_NEAR), XC, 142 + DY, &fR14, C_SEC);
+    return;
+  }
+  static String lines[TEXT_MAX];
+  int font, n = histLines(k, lines, font), lh = histPitch(HIST_FONT[font]), per = (histBottom() - HIST_TOP) / lh;
+  int first = s.part[pos] * per, cnt = min(per, n - first);
+  // a short text sits a little above the middle, like the joke and the quote
+  int y = HIST_TOP + (s.parts[pos] > 1 ? 0 : max(0, (histBottom() - HIST_TOP - cnt * lh) / 3)) + lh * 3 / 4;
+  for (int i = first; i < first + cnt; i++, y += lh) txt(lines[i], 14, y, HIST_FONT[font], C_LBL);
+}
+
+// ---- Luftqualität: index as a number, traffic light bar with the six classes, class name, the four pollutants
+void pageAir() {
+  header("Luftqualität " + cfg.aqPlace);
+  if (!air.has) return noData(air.err);
+  int cls = aqiClass(air.aqi);
+  uint32_t col = AQI_COL[cls];
+  String v = String(air.aqi);
+  txt(v, 14, PT ? 104 : 98, &fN49, C_LBL);
+  // class name in a pill of its colour: beside the number, in portrait below it
+  String name = AQI_TEXT[cls];
+  int px = PT ? 14 : 14 + tw(v, &fN49) + 16, py = PT ? 112 : 52;
+  const lgfx::IFont *nf = tw(name, &fB17) + 24 <= XR - px ? &fB17 : &fB14;  // "Extrem schlecht" beside 3 digits: smaller
+  G->fillSmoothRoundRect(px, py, tw(name, nf) + 24, 30, 15, col);
+  txt(name, px + 12, py + (nf == &fB17 ? 22 : 21), nf, cls <= 2 ? C_INK : C_LBL);
+  // what the number is, and the time of the values: as long as fits
+  String at = air.time.length() ? "  \xC2\xB7  " + air.time + " Uhr" : String("");
+  String cap = "Europäischer Luftqualitätsindex" + at;
+  if (tw(cap, &fR11) > XR - px) cap = "Europ. Luftqualitätsindex" + at;
+  if (tw(cap, &fR11) > XR - px) cap = "Luftqualitätsindex" + at;
+  if (tw(cap, &fR11) > XR - px) cap = "EAQI" + at;
+  txt(cap, px, PT ? 160 : py + 46, &fR11, C_SEC);
+  // traffic light: six segments 0..120, the marker at the value
+  int by = PT ? 172 : 112, seg = (LW - 5 * 3) / AQI_N;
+  for (int c = 0; c < AQI_N; c++) G->fillSmoothRoundRect(14 + c * (seg + 3), by, seg, 8, 3, c == cls ? AQI_COL[c] : mixCol(AQI_COL[c], bgAt(by), 0.6f));
+  int mx = 14 + min(AQI_N * (seg + 3) - 4, (int)lroundf(min(air.aqi, 120) / 20.0f * (seg + 3)));
+  G->fillTriangle(mx - 6, by - 9, mx + 6, by - 9, mx, by - 1, C_LBL);
+  // pollutants: landscape four columns, portrait 2 x 2
+  const char *const LBL[4] = {"PM2,5", "PM10", "NO2", "O3"};
+  float val[4] = {air.pm25, air.pm10, air.no2, air.o3};
+  for (int i = 0; i < 4; i++) {
+    int cw = PT ? LW / 2 : LW / 4, x = 14 + (PT ? i % 2 : i) * cw, y = PT ? 204 + (i / 2) * 48 : 148;
+    txt(LBL[i], x, y, &fR14, C_SEC);
+    String s = fmtNum(val[i], val[i] < 100 ? 1 : 0, false);
+    txt(s, x, y + 24, &fB20, C_LBL);
+    if (PT) txt("µg/m³", x + tw(s, &fB20) + 4, y + 24, &fR11, C_SEC);
+  }
+  if (!PT) txt("Schadstoffe in µg/m³", 14, 194, &fR11, C_SEC);  // landscape: the unit once, below the columns
+}
+
 void sparkline(const Quote &q, int x0, int y0, int w, int h, uint32_t col) {
   if (q.n < 2) return;
   float lo = q.prev, hi = q.prev;
@@ -2962,6 +3440,8 @@ void drawPage(int i) {
     case P_QUOTE: pageQuote(); break;
     case P_PROMI: pagePromi(); break;
     case P_PHOTO: pagePhoto(); break;
+    case P_HIST: pageHist(); break;
+    case P_AIR: pageAir(); break;
   }
 }
 
@@ -3163,6 +3643,15 @@ void pageSummary(int i, String &value, String &status, bool &error) {
     return;
   }
   else if (i == P_JOKE) { String a, b; jokeToday(a, b); value = a; status = ""; error = false; return; }
+  else if (i == P_HIST) {
+    error = !hist.has && hist.err.length();
+    status = !hist.has ? (error ? "Fehler: " + hist.err : String("Wird geladen …"))
+                       : hist.src + (hist.offline ? " (offline: " + hist.err + ")" : String("")) + ", " + ago(hist.okMs);
+    value = "";
+    for (int k = 0; k < HIST_N && hist.has; k++)
+      if (hist.year[k]) { value = String(hist.year[k]) + ": " + hist.text[k]; break; }
+    return;
+  }
   else if (i == P_QUOTE) { String q, src; quoteToday(q, src); value = q + " (" + src + ")"; status = ""; error = false; return; }
   else if (i == P_TTT) {
     value = tttPlayed() ? tttScore() : String("Noch kein Spiel");
@@ -3199,6 +3688,7 @@ void pageSummary(int i, String &value, String &status, bool &error) {
     }
   }
   else if (i == P_RAIN || i == P_WX) { has = wx.has; okMs = wx.okMs; err = wx.err; }
+  else if (i == P_AIR) { has = air.has; okMs = air.okMs; err = air.err; }
   else if (i == P_DEP) {
     if (cfg.nStops == 0) { status = "Keine Haltestelle eingerichtet"; error = false; value = ""; return; }
     has = false; okMs = millis();
@@ -3230,6 +3720,10 @@ void pageSummary(int i, String &value, String &status, bool &error) {
       value = (news.time[k].length() ? news.time[k] + "  " : String("")) + news.title[k];
       break;
     }
+    case P_AIR:
+      value = cfg.aqPlace + ": " + AQI_TEXT[aqiClass(air.aqi)] + " (" + air.aqi + ")  ·  PM2,5 " + fmtNum(air.pm25, 1, false) + "  ·  PM10 " +
+              fmtNum(air.pm10, 1, false) + "  ·  NO2 " + fmtNum(air.no2, 0, false) + "  ·  O3 " + fmtNum(air.o3, 0, false) + " µg/m³";
+      break;
     case P_WX: value = fmtNum(wx.temp, 1, false) + " °C, " + weatherText(wx.code) + ", gefühlt " + deg(wx.feel) + ", Wind " + String(lroundf(wx.wind)) + " km/h"; break;
     case P_RAIN: {
       time_t at;
@@ -3286,6 +3780,8 @@ void sendState() {
     c["alarm"] = cfg.alarm; c["alertRead"] = cfg.alertRead; c["rate"] = cfg.rate; c["alarmVol"] = cfg.alarmVol; c["orient"] = cfg.orient; c["analog"] = cfg.analog;
     for (int k = 0; k < LIST_N; k++) { c["qs"][k]["s"] = cfg.sym[k]; c["qs"][k]["n"] = cfg.symName[k]; }
     c["ninaArs"] = cfg.ninaArs; c["ninaName"] = cfg.ninaName; c["ninaAlarm"] = cfg.ninaAlarm; c["ninaDwd"] = cfg.ninaDwd;
+    c["walk"] = cfg.walk; c["buf"] = cfg.buf; c["depHide"] = cfg.depHide;
+    c["aqPlace"] = cfg.aqPlace; c["aqLat"] = String(cfg.aqLat, 4); c["aqLon"] = String(cfg.aqLon, 4); c["aqLed"] = cfg.aqLed;
     JsonArray vs = c["voices"].to<JsonArray>();
     for (int k = 0; k < VOICE_N; k++) { JsonObject v = vs.add<JsonObject>(); v["id"] = VOICE_ID[k]; v["n"] = VOICE_NAME[k]; }
   }
@@ -3305,7 +3801,8 @@ void sendState() {
 }
 
 void handleConfig() {
-  bool wxChanged = false, routerChanged = false, wasteChanged = false, stopsChanged = false, ninaChanged = false, qsChanged = false;
+  bool wxChanged = false, routerChanged = false, wasteChanged = false, stopsChanged = false, ninaChanged = false, qsChanged = false,
+       airChanged = false, ledOff = false;
   {
     Lock l;
     float oldLat = cfg.lat, oldLon = cfg.lon;
@@ -3386,6 +3883,24 @@ void handleConfig() {
     }
     if (server.hasArg("ninaAlarm")) cfg.ninaAlarm = server.arg("ninaAlarm") == "1";
     if (server.hasArg("ninaDwd")) { bool v = server.arg("ninaDwd") == "1"; if (v != cfg.ninaDwd) { cfg.ninaDwd = v; ninaChanged = true; } }
+    if (server.hasArg("walk")) cfg.walk = constrain(server.arg("walk").toInt(), 0, 60);
+    if (server.hasArg("buf")) cfg.buf = constrain(server.arg("buf").toInt(), 0, 30);
+    if (server.hasArg("depHide")) cfg.depHide = server.arg("depHide") == "1";
+    if (server.hasArg("aqPlace")) { String p = server.arg("aqPlace"); p.trim(); if (p.length()) cfg.aqPlace = p.substring(0, 20); }
+    if (server.hasArg("aqLat") || server.hasArg("aqLon")) {
+      String la = server.hasArg("aqLat") ? server.arg("aqLat") : String(cfg.aqLat, 4), lo = server.hasArg("aqLon") ? server.arg("aqLon") : String(cfg.aqLon, 4);
+      la.replace(',', '.'); lo.replace(',', '.');
+      float lat = la.toFloat(), lon = lo.toFloat();
+      if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && (lat != 0 || lon != 0) && (lat != cfg.aqLat || lon != cfg.aqLon)) {
+        cfg.aqLat = lat; cfg.aqLon = lon; air = AirData(); airChanged = true;
+      }
+    }
+    if (server.hasArg("aqLed")) {
+      bool v = server.arg("aqLed") == "1";
+      ledOff = cfg.aqLed && !v;
+      if (v && !cfg.aqLed && !air.has) airChanged = true;  // the LED needs the values even when the page is off
+      cfg.aqLed = v;
+    }
     saveConfig();
     wxChanged = cfg.lat != oldLat || cfg.lon != oldLon;
     routerChanged = cfg.router != oldRouter;
@@ -3400,6 +3915,8 @@ void handleConfig() {
   if (stopsChanged) for (int k = 0; k < MAX_STOPS; k++) nextDep[k] = millis();
   if (ninaChanged) nextNina = millis();
   if (qsChanged) for (int k = 0; k < LIST_N; k++) nextQuote[k] = millis();
+  if (airChanged) nextAir = millis();
+  if (ledOff && !ttsState && !asleep) rgbLedWrite(LED_PIN, 0, 0, 0);
   applyBrightness(true);
   redrawNow = true;
   sendState();
@@ -3425,6 +3942,8 @@ void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (
     int keepPhoto = photoShow;
     if (p == P_PROMI && server.hasArg("n")) promiShow = server.arg("n").toInt();  // &n=2: third person of the day
     if (p == P_PHOTO && server.hasArg("n")) photoShow = server.arg("n").toInt();  // &n=2: third photo
+    int keepHist = histPos;
+    if (p == P_HIST) histPos = server.hasArg("n") ? server.arg("n").toInt() : 0;  // &n=1: second screen
     // &demo=1 on "Eilmeldung" or "Warnung (NINA)": the sample message, silently (for screenshots, no tone or siren)
     bool demo = server.hasArg("demo") && (p == P_BREAK || p == P_NINA);
     BreakData keepBrk;
@@ -3447,7 +3966,7 @@ void handleScreen() {  // PNG of the page currently shown, or of page ?p=<key> (
     }
     renderFrame(nxt, p);
     if (demo) { Lock l; brk = keepBrk; nina = keepNina; }
-    ttt = keepTtt; promiShow = keepShow; photoShow = keepPhoto;
+    ttt = keepTtt; promiShow = keepShow; photoShow = keepPhoto; histPos = keepHist;
     detailPage = keep; textPart = keepPart;
     src = nxt;
   }
@@ -3713,6 +4232,12 @@ void fetchOne() {
     if (cfg.pages[pg] && due(nextQuote[i])) { nextQuote[i] = millis() + (fetchQuote(i) ? QUOTE_EVERY : RETRY); return; }
   }
   if (cfg.pages[P_PROMI] && due(nextPromi)) { nextPromi = millis() + fetchPromi(); return; }
+  if ((cfg.pages[P_AIR] || cfg.aqLed) && due(nextAir)) { nextAir = millis() + (fetchAir() ? AIR_EVERY : RETRY); return; }
+  if (cfg.pages[P_HIST] && due(nextHist)) {  // without any events yet (time not set after the start): again in a minute
+    bool ok = fetchHistory();
+    nextHist = millis() + (ok ? HIST_EVERY : hist.has ? HIST_RETRY : RETRY);
+    return;
+  }
 }
 
 void fetchTask(void *) {
@@ -3876,6 +4401,7 @@ unsigned long pageMs(int p) {  // how long a page stays
     unsigned long parts = (p == P_BREAK && brkCut) || (p == P_NINA && ninaCut) ? textParts(p == P_BREAK ? brk.text : nina.text) + 1 : 1;
     return max(max(cfg.secs[p] * 1000UL, parts * 6000UL), constrain(words * 60000UL / 180 + 2000, 6000UL, 60000UL));
   }
+  if (p == P_HIST) { Lock l; return histMsBefore(HIST_SCR); }  // all screens of the page (periods and text parts)
   return cfg.secs[p] * 1000UL;
 }
 
@@ -3889,6 +4415,7 @@ void pageShown(int p) {  // called whenever a new page appears
   last = p;
   if (p != P_TTT) ttt.on = false;  // leaving the game ends it
   if (p != detailPage) detailPage = -1;
+  if (p == P_HIST) histPos = 0;
   textManual = false; textStart = millis();
   if (cfg.autoRead && !isNight() && canSpeak() && p != P_PHOTO) pendingRead = p;
 }
@@ -3950,6 +4477,16 @@ void memCheck() {
   localtime_r(&t, &l);
   if (l.tm_year > 124 && l.tm_hour == 4 && l.tm_min < 10 && millis() > 3UL * 86400000UL && !memBusy())
     memRestart("vorbeugend nach 3 Tagen");
+}
+
+// Luftqualität on the rear LED (setting "LED in Ampelfarbe"): softly in the colour of the index class while the display
+// is on; not at night, and not while the voice, the warning tone or the siren use the LED
+void aqiLed() {
+  if (!cfg.aqLed || ttsState || alertPending >= 0) return;
+  uint32_t c = 0;
+  { Lock l; if (air.has && air.aqi >= 0 && !isNight()) c = AQI_COL[aqiClass(air.aqi)]; }
+  const int LV = 28;  // like the breathing in standby
+  rgbLedWrite(LED_PIN, (c >> 16) * LV / 255, ((c >> 8) & 255) * LV / 255, (c & 255) * LV / 255);
 }
 
 void loop() {
@@ -4044,6 +4581,20 @@ void loop() {
       renderFrame(cur, curPage);
       cur->pushSprite(0, 0);
       shownAt = lastDraw = millis();
+    } else if (abs(dx) < 15 && abs(dy) < 15 && curPage == P_CLOCK) {  // clock: tap switches analog <-> digital, kept in the flash
+      { Lock l; cfg.analog = !cfg.analog; saveConfig(); }
+      renderFrame(cur, curPage);
+      cur->pushSprite(0, 0);
+      lastDraw = millis();
+    } else if (abs(dx) < 15 && abs(dy) < 15 && curPage == P_HIST && hist.has) {  // history: the next period or text part
+      {
+        Lock l;
+        histPos = (histPos + 1) % histScreens().n;
+        textStart = shownAt = millis() - histMsBefore(histPos);  // the remaining screens keep their time
+      }
+      renderFrame(cur, curPage);
+      cur->pushSprite(0, 0);
+      lastDraw = millis();
     } else if (abs(dx) < 15 && abs(dy) < 15 && (curPage == P_BREAK || curPage == P_NINA)) {
       // tap on breaking news or a warning: headline view <-> whole text (speech goes on)
       // tap: headline -> text part 1 -> part 2 ... -> headline
@@ -4159,6 +4710,16 @@ void loop() {
     if (want != now) { detailPage = want ? curPage : -1; textPart = max(0, want - 1); redrawNow = true; }
   }
 
+  // "Heute vor ...": the screens (periods, text parts) follow each other within the display time of the page
+  if (curPage == P_HIST) {
+    Lock l;
+    const HistScreens &hs = histScreens();
+    unsigned long e = millis() - textStart;
+    int want = 0;
+    while (want < hs.n - 1 && e >= hs.ms[want]) { e -= hs.ms[want]; want++; }
+    if (want != histPos) { histPos = want; redrawNow = true; }
+  }
+
   if (pendingRead >= 0 && !ttsState) {  // automatic reading of the page just shown
     if (pendingRead == curPage) speak(speechText(curPage));
     pendingRead = -1;
@@ -4167,6 +4728,7 @@ void loop() {
   if (redrawNow || millis() - lastDraw >= 1000) {  // clock, countdowns, button state, night mode
     redrawNow = false;
     applyBrightness(false);
+    aqiLed();
     renderFrame(cur, curPage);
     cur->pushSprite(0, 0);
     lastDraw = millis();

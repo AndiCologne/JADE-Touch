@@ -123,7 +123,7 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 <h2>Anzeige</h2>
 <div class="group">
   <label class="row"><span class="t">Ausrichtung</span><select class="f" id="orient"><option value="0">Querformat</option><option value="1">Querformat, gedreht</option><option value="2">Hochformat, USB-C oben</option><option value="3">Hochformat, USB-C unten</option></select></label>
-  <label class="row"><span class="t">Uhr</span><select class="f" id="analog"><option value="0">Digital</option><option value="1">Analog (Bahnhofsuhr)</option></select></label>
+  <label class="row"><span class="t">Uhr<small>Oder auf dem Display die Uhr antippen</small></span><select class="f" id="analog"><option value="0">Digital</option><option value="1">Analog (Bahnhofsuhr)</option></select></label>
   <div class="row slider">
     <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v1M12 20v1M3 12h1M20 12h1M5.6 5.6l.7.7M17.7 17.7l.7.7M5.6 18.4l.7-.7M17.7 6.3l.7-.7"/></g></svg>
     <input id="br" type="range" min="0" max="255" aria-label="Helligkeit">
@@ -208,8 +208,11 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
 </div>
 <div class="group" style="margin-top:12px">
   <label class="row"><span class="t">Logo<small>Ersetzt „Abfahrten“, z. B. KVB</small></span><input class="f" id="dt" maxlength="8" placeholder="Keins" autocomplete="off"></label>
+  <label class="row"><span class="t">Fußweg zur Haltestelle</span><select class="f" id="walk"></select></label>
+  <label class="row"><span class="t">Puffer</span><select class="f" id="buf"></select></label>
+  <label class="row"><span class="t">Nicht erreichbare Abfahrten</span><select class="f" id="depHide"><option value="0">Ausgrauen</option><option value="1">Ausblenden</option></select></label>
 </div>
-<p class="foot" id="stopsFoot">Bis zu drei Linien, jeweils an einer Haltestelle in einer Richtung. Angezeigt werden die nächste und die übernächste Abfahrt, mit Echtzeitdaten von Transitous.</p>
+<p class="foot" id="stopsFoot">Bis zu drei Linien, jeweils an einer Haltestelle in einer Richtung. Angezeigt werden die nächste und die übernächste Abfahrt, mit Echtzeitdaten von Transitous. Abfahrten, die du mit Fußweg und Puffer nicht mehr schaffst, werden ausgegraut oder ausgeblendet. Oben steht, wann du für die nächste erreichbare Bahn losgehen musst („Losgehen in 3 Min.“); bei 0 Minuten Fußweg und Puffer entfällt das.</p>
 
 <h2>Müllabfuhr (Köln)</h2>
 <div class="group">
@@ -226,6 +229,16 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
   <label class="row"><span class="t">Längengrad</span><input class="f" id="lon" inputmode="decimal" autocomplete="off"></label>
 </div>
 <p class="foot">Koordinaten zeigt Apple Karten an, wenn du einen Ort antippst und nach unten scrollst.</p>
+
+<h2>Luftqualität</h2>
+<div class="group">
+  <label class="row"><span class="t">Name</span><input class="f" id="aqPlace" maxlength="14" autocomplete="off"></label>
+  <label class="row"><span class="t">Breitengrad</span><input class="f" id="aqLat" inputmode="decimal" autocomplete="off"></label>
+  <label class="row"><span class="t">Längengrad</span><input class="f" id="aqLon" inputmode="decimal" autocomplete="off"></label>
+  <button class="row link" id="aqFromWx">Wetter-Standort übernehmen</button>
+  <label class="row"><span class="t">LED in Ampelfarbe<small>Rückseite, solange das Display an ist, nicht nachts</small></span><input type="checkbox" class="sw" id="aqLed"></label>
+</div>
+<p class="foot">Europäischer Luftqualitätsindex (0–20 gut, bis 40 mittel, bis 60 mäßig, bis 80 schlecht, bis 100 sehr schlecht, darüber extrem schlecht) mit Feinstaub PM2,5 und PM10, Stickstoffdioxid und Ozon in µg/m³. Die Werte kommen alle 30 Minuten von Open-Meteo (Modell CAMS Europa) und gelten für ein Gebiet von etwa 10 × 10 km, nicht für eine Messstation.</p>
 
 <h2>Netzwerk</h2>
 <div class="group">
@@ -363,6 +376,13 @@ function render(){
   micThr=c.thr;sensTxt();
   $('#readNow').textContent=st.sys.speaking?'Vorlesen stoppen':'Aktuelle Seite vorlesen';
   setVal('#dt',c.dt);
+  {const w=$('#walk'),b=$('#buf');
+   if(!w.options.length){for(let i=0;i<=30;i++)w.add(new Option(i+' Min.',i));for(let i=0;i<=10;i++)b.add(new Option(i+' Min.',i))}
+   if(![...w.options].some(o=>o.value==c.walk))w.add(new Option(c.walk+' Min.',c.walk));
+   if(![...b.options].some(o=>o.value==c.buf))b.add(new Option(c.buf+' Min.',c.buf));
+   setVal('#walk',c.walk);setVal('#buf',c.buf);setVal('#depHide',c.depHide?1:0)}
+  setVal('#aqPlace',c.aqPlace);setVal('#aqLat',c.aqLat.replace('.',','));setVal('#aqLon',c.aqLon.replace('.',','));
+  if(document.activeElement!==$('#aqLed'))$('#aqLed').checked=c.aqLed;
   $('#wl').textContent=c.wl||'Keine Adresse';
   if(!wEdit&&c.ws&&document.activeElement!==$('#wst')&&document.activeElement!==$('#wno')){
     const m=(c.wl||'').match(/^(.*?)\s+(\S+),/);if(m){$('#wst').value=m[1];$('#wno').value=c.wn+(c.wa||'')}}
@@ -533,13 +553,18 @@ $('#orient').onchange=()=>{$('.device').classList.toggle('pt',$('#orient').value
 $('#br').onchange=()=>save({br:$('#br').value},'Helligkeit gespeichert');
 $('#nb').oninput=paintRange;
 $('#dt').onchange=()=>save({dt:$('#dt').value.trim()},'Logo gespeichert');
+$('#walk').onchange=()=>save({walk:$('#walk').value},'Fußweg: '+$('#walk').value+' Min.');
+$('#buf').onchange=()=>save({buf:$('#buf').value},'Puffer: '+$('#buf').value+' Min.');
+$('#depHide').onchange=()=>save({depHide:$('#depHide').value},'Nicht erreichbare Abfahrten: '+$('#depHide').selectedOptions[0].text);
+$('#aqLed').onchange=()=>save({aqLed:$('#aqLed').checked?1:0},$('#aqLed').checked?'LED zeigt die Luftqualität':'LED für Luftqualität aus');
+$('#aqFromWx').onclick=()=>save({aqPlace:st.cfg.place,aqLat:st.cfg.lat,aqLon:st.cfg.lon},'Standort übernommen: '+st.cfg.place);
 ['#wst','#wno'].forEach(k=>{$(k).oninput=()=>wEdit=true;$(k).onchange=wasteLookup;$(k).onkeydown=ev=>{if(ev.key==='Enter')$(k).blur()}});
 $('#nb').onchange=()=>save({nb:$('#nb').value},'Nachthelligkeit gespeichert');
 $('#nt').onchange=()=>save({nt:$('#nt').checked?1:0},$('#nt').checked?'Nachtmodus ein':'Nachtmodus aus');
 $('#noff').onchange=()=>save({noff:$('#noff').checked?1:0});
 $('#nf').onchange=()=>save({nf:$('#nf').value});
 $('#ne').onchange=()=>save({ne:$('#ne').value});
-['place','lat','lon','router'].forEach(k=>{const e=$('#'+k);
+['place','lat','lon','router','aqPlace','aqLat','aqLon'].forEach(k=>{const e=$('#'+k);
   e.onchange=()=>save({[k]:e.value.trim()});
   e.onkeydown=ev=>{if(ev.key==='Enter')e.blur()}});
 $('#restart').onclick=async()=>{
