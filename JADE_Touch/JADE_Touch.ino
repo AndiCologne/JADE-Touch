@@ -203,7 +203,6 @@ struct Config {
   bool ninaAlarm = true;             // siren for new warnings (at night only for severe dangers)
   bool ninaDwd = false;              // include severe weather warnings of the DWD
   uint8_t walk = 5, buf = 1;         // Abfahrten: minutes on foot to the stop and spare minutes
-  bool depHide = false;              // departures that cannot be reached any more: false greyed out, true left out
   String aqPlace = "Köln";           // Luftqualität: place name and coordinates (own setting, independent of the weather)
   float aqLat = 50.94, aqLon = 6.96;
   bool aqLed = false;                // rear LED shows the colour of the air quality index
@@ -315,7 +314,6 @@ void loadConfig() {
   cfg.ninaDwd = d["ninaDwd"] | cfg.ninaDwd;
   cfg.walk = min(60, (int)(d["walk"] | (int)cfg.walk));
   cfg.buf = min(30, (int)(d["buf"] | (int)cfg.buf));
-  cfg.depHide = d["depHide"] | cfg.depHide;
   cfg.aqPlace = d["aqPlace"] | cfg.aqPlace.c_str();
   cfg.aqLat = d["aqLat"] | cfg.aqLat;
   cfg.aqLon = d["aqLon"] | cfg.aqLon;
@@ -338,7 +336,7 @@ void saveConfig() {
   d["sby"] = cfg.sby; d["sens"] = cfg.sens; d["cycles"] = cfg.cycles; d["alarm"] = cfg.alarm; d["alertRead"] = cfg.alertRead; d["rate"] = cfg.rate; d["alarmVol"] = cfg.alarmVol; d["orient"] = cfg.orient; d["analog"] = cfg.analog;
   for (int i = 0; i < LIST_N; i++) { d["qs"][i]["s"] = cfg.sym[i]; d["qs"][i]["n"] = cfg.symName[i]; }
   d["ninaArs"] = cfg.ninaArs; d["ninaName"] = cfg.ninaName; d["ninaAlarm"] = cfg.ninaAlarm; d["ninaDwd"] = cfg.ninaDwd;
-  d["walk"] = cfg.walk; d["buf"] = cfg.buf; d["depHide"] = cfg.depHide;
+  d["walk"] = cfg.walk; d["buf"] = cfg.buf;
   d["aqPlace"] = cfg.aqPlace; d["aqLat"] = cfg.aqLat; d["aqLon"] = cfg.aqLon; d["aqLed"] = cfg.aqLed;
   String s;
   serializeJson(d, s);
@@ -506,6 +504,38 @@ void fontSafe(String &t) {
 
 template <class T> bool fail(T &d, const String &err) { Lock l; d.err = err; return false; }
 
+// Reads a stream in blocks for ArduinoJson (which asks for one byte at a time: slow on TLS and on the card). Used for
+// every JSON download.
+// Waits for data itself: on the TLS client readBytes() gives up at once when nothing has arrived yet (read() returns -1),
+// which would look like the end of the answer in the middle of a large download.
+struct BlockReader {
+  Stream &s;
+  uint8_t b[1024];
+  int n = 0, i = 0;
+  unsigned long timeoutMs;
+  explicit BlockReader(Stream &st, unsigned long to = 15000) : s(st), timeoutMs(to) {}
+  int read() {
+    if (i >= n) {
+      i = n = 0;
+      for (unsigned long t0 = millis(); n <= 0;) {
+        int a = s.available();
+        if (a > 0) n = s.readBytes(b, min(a, (int)sizeof b));  // only what is there: no waiting inside
+        if (n <= 0) {
+          n = 0;
+          if (millis() - t0 > timeoutMs) return -1;  // nothing more: end of the stream
+          delay(2);
+        }
+      }
+    }
+    return b[i++];
+  }
+  size_t readBytes(char *dst, size_t len) {
+    size_t k = 0;
+    for (int c; k < len && (c = read()) >= 0;) dst[k++] = (char)c;
+    return k;
+  }
+};
+
 bool fetchNews() {
   WiFiClientSecure c;
   c.setInsecure();  // public, read-only data
@@ -577,7 +607,8 @@ bool fetchBreakingDetails(String &id, String &title, String &text, String &tm) {
   JsonObject f = filter["news"].add<JsonObject>();
   for (const char *k : {"sophoraId", "title", "firstSentence", "date", "breakingNews"}) f[k] = true;
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(filter));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(filter));
   h.end();
   if (e) return false;
   for (JsonObjectConst o : d["news"].as<JsonArrayConst>()) {
@@ -605,7 +636,8 @@ bool fetchBreakingFromDetails(const String &url, String &title, String &text, St
   for (const char *k : {"title", "date", "firstSentence"}) filter[k] = true;
   filter["content"][0]["type"] = true; filter["content"][0]["value"] = true;
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(filter));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(filter));
   h.end();
   if (e) return false;
   title = firstStr(d.as<JsonVariantConst>(), {"title"});
@@ -638,7 +670,8 @@ bool fetchBreaking() {
   JsonDocument filter;
   filter["breakingNews"] = true;
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(filter));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(filter));
   h.end();
   if (e) return fail(brk, "Antwort unlesbar");
   JsonArrayConst list = d["breakingNews"].as<JsonArrayConst>();
@@ -723,7 +756,8 @@ bool ninaGet(const String &url, JsonDocument &d, JsonDocument &filter, int &code
   if (!h.begin(c, url)) return false;
   code = h.GET();
   if (code != 200) { h.end(); return false; }
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(filter));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(filter));
   h.end();
   return !e;
 }
@@ -826,7 +860,8 @@ bool fetchWeather() {
   f["daily"]["temperature_2m_min"] = true; f["daily"]["precipitation_probability_max"] = true;
   f["minutely_15"]["time"] = true; f["minutely_15"]["precipitation"] = true;
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(f));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(f));
   h.end();
   if (e || d["current"]["temperature_2m"].isNull()) return fail(wx, "Antwort unlesbar");
   WxData w;
@@ -875,7 +910,8 @@ bool fetchQuote(int i) {
   f["chart"]["result"][0]["meta"]["currency"] = true;
   f["chart"]["result"][0]["indicators"]["quote"][0]["close"] = true;
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(f));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(f));
   h.end();
   JsonVariant r = d["chart"]["result"][0];
   double p = r["meta"]["regularMarketPrice"] | 0.0, prev = r["meta"]["chartPreviousClose"] | 0.0;
@@ -1043,7 +1079,8 @@ bool fetchWaste() {
   int code = h.GET();
   if (code != 200) { h.end(); return fail(waste, "HTTP " + String(code)); }
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream());
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br);
   h.end();
   if (e || !d["data"].is<JsonArray>()) return fail(waste, "Antwort unlesbar");
   long now = today();
@@ -1101,7 +1138,8 @@ bool fetchDepartures(int i) {
   f["stopTimes"][0]["cancelled"] = true;
   f["stopTimes"][0]["tripCancelled"] = true;
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(f));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(f));
   h.end();
   if (e || !d["stopTimes"].is<JsonArray>()) return fail(deps[i], "Antwort unlesbar");
   Departures D;
@@ -1137,19 +1175,14 @@ int depTimes(int i, time_t *out, int max) {
 long depLead() { return ((long)cfg.walk + cfg.buf) * 60; }
 bool depReach(time_t t, time_t now) { return t >= now + depLead(); }
 
-// the departures shown for stop i (at most max), ok[k] = reachable. "Ausblenden": only reachable ones.
-// "Ausgrauen": from now on, but of those that cannot be reached any more only the last one, so the first reachable
-// departure is always among the two shown.
-int depShown(int i, time_t *out, bool *ok, int max) {
+// the departures shown for stop i (at most max): only those you still catch when you leave now (walk + spare time);
+// one that leaves before you can be at the stop is of no use
+int depShown(int i, time_t *out, int max) {
   time_t all[DEP_MAX];
-  int n = depTimes(i, all, DEP_MAX), first = 0;
+  int n = depTimes(i, all, DEP_MAX), k = 0;
   time_t now = time(nullptr);
-  while (first < n && !depReach(all[first], now)) first++;
-  int k = 0;
-  for (int j = cfg.depHide ? first : std::max(0, first - 1); j < n && k < max; j++, k++) {
-    out[k] = all[j];
-    ok[k] = depReach(all[j], now);
-  }
+  for (int j = 0; j < n && k < max; j++)
+    if (depReach(all[j], now)) out[k++] = all[j];
   return k;
 }
 
@@ -1169,14 +1202,11 @@ bool nextLeave(time_t &t, int &stop) {
   return stop >= 0;
 }
 
-String depText(int i, const char *sep = "  ") {  // unreachable departures in brackets
+String depText(int i, const char *sep = "  ") {
   time_t t[2];
-  bool ok[2];
-  int n = depShown(i, t, ok, 2);
+  int n = depShown(i, t, 2);
   if (!n) return "-";
-  String s;
-  for (int k = 0; k < n; k++) s += (k ? String(sep) : String("")) + (ok[k] ? hhmm(t[k]) : "(" + hhmm(t[k]) + ")");
-  return s;
+  return n == 1 ? hhmm(t[0]) : hhmm(t[0]) + sep + hhmm(t[1]);
 }
 
 // ---- Heute vor 25 / 50 / 100 Jahren: events of the day from the German Wikipedia ("Was geschah am ...", the
@@ -1193,37 +1223,6 @@ struct PsramAllocator : ArduinoJson::Allocator {  // JsonDocument memory in PSRA
   void deallocate(void *p) override { free(p); }
   void *reallocate(void *p, size_t n) override { return ps_realloc(p, n); }
   static Allocator *instance() { static PsramAllocator a; return &a; }
-};
-
-// Reads a stream in blocks for ArduinoJson (which asks for one byte at a time: slow on TLS and on the card).
-// Waits for data itself: on the TLS client readBytes() gives up at once when nothing has arrived yet (read() returns -1),
-// which would look like the end of the answer in the middle of a large download.
-struct BlockReader {
-  Stream &s;
-  uint8_t b[1024];
-  int n = 0, i = 0;
-  unsigned long timeoutMs;
-  explicit BlockReader(Stream &st, unsigned long to = 15000) : s(st), timeoutMs(to) {}
-  int read() {
-    if (i >= n) {
-      i = n = 0;
-      for (unsigned long t0 = millis(); n <= 0;) {
-        int a = s.available();
-        if (a > 0) n = s.readBytes(b, min(a, (int)sizeof b));  // only what is there: no waiting inside
-        if (n <= 0) {
-          n = 0;
-          if (millis() - t0 > timeoutMs) return -1;  // nothing more: end of the stream
-          delay(2);
-        }
-      }
-    }
-    return b[i++];
-  }
-  size_t readBytes(char *dst, size_t len) {
-    size_t k = 0;
-    for (int c; k < len && (c = read()) >= 0;) dst[k++] = (char)c;
-    return k;
-  }
 };
 
 bool histDownload(int mon, int mday, JsonDocument &d, int &code) {
@@ -1385,7 +1384,8 @@ bool fetchAir() {
   JsonDocument f;
   for (const char *k : {"time", "european_aqi", "pm2_5", "pm10", "nitrogen_dioxide", "ozone"}) f["current"][k] = true;
   JsonDocument d;
-  DeserializationError e = deserializeJson(d, h.getStream(), DeserializationOption::Filter(f));
+  BlockReader br(h.getStream());
+  DeserializationError e = deserializeJson(d, br, DeserializationOption::Filter(f));
   h.end();
   JsonObjectConst cur = d["current"];
   if (e || cur["european_aqi"].isNull()) return fail(air, "Antwort unlesbar");
@@ -1594,9 +1594,7 @@ String speechText(int p) {
       }
       for (int i = 0; i < cfg.nStops; i++) {
         time_t t[2];
-        bool ok[2];
-        int n = depShown(i, t, ok, 2);
-        if (n && !ok[0]) { t[0] = t[1]; n--; }  // read only departures that can be reached
+        int n = depShown(i, t, 2);  // only departures that can still be reached
         const Stop &st = cfg.stops[i];
         s += (st.line.length() ? "Linie " + st.line : String("")) + " ab " + st.name + ": ";
         if (!n) s += "keine erreichbare Abfahrt bekannt. ";
@@ -2422,8 +2420,12 @@ void pageDep() {
     if (nextLeave(t, st)) {
       long m = (t - depLead() - time(nullptr)) / 60;
       String go = m <= 0 ? String("Jetzt losgehen!") : "Losgehen in " + String(m) + " Min.";
-      String full = go + "  \xC2\xB7  " + (cfg.stops[st].line.length() ? cfg.stops[st].line + " um " : String("um ")) + hhmm(t);
+      // which train: "· 9 um 13:33", narrow (portrait) "· Linie 9" or "· 13:33"
+      const String &ln = cfg.stops[st].line;
+      String full = go + "  \xC2\xB7  " + (ln.length() ? ln + " um " : String("um ")) + hhmm(t);
+      String mid = go + "  \xC2\xB7  " + (ln.length() ? "Linie " + ln : hhmm(t));
       if (tw(full, &fB14) + 20 <= LW) go = full;
+      else if (tw(mid, &fB14) + 20 <= LW) go = mid;
       bool now = m <= 1;  // hurry: orange
       G->fillSmoothRoundRect(14, 38, tw(go, &fB14) + 20, 24, 12, now ? C_ORANGE : C_CELL2);
       txt(go, 24, 55, &fB14, now ? C_INK : C_LBL);
@@ -2441,10 +2443,9 @@ void pageDep() {
     G->fillSmoothRoundRect(14, base - 26, bw, 34, 6, C_LBL);
     txtC(ln, 14 + bw / 2, base, &fB20, C_INK);
     time_t t[2];
-    bool ok[2] = {true, true};
-    int n = depShown(i, t, ok, 2);
+    int n = depShown(i, t, 2);  // the next two you still catch when you leave now
     String t1 = n ? hhmm(t[0]) : String(deps[i].has ? "-" : "?"), t2 = n > 1 ? hhmm(t[1]) : String("");
-    uint32_t c1 = n && !ok[0] ? C_TER : C_LBL, c2 = n > 1 && !ok[1] ? C_TER : C_SEC;  // cannot be reached any more: greyed out
+    const uint32_t c1 = C_LBL, c2 = C_SEC;
     int w2 = t2.length() ? tw(t2, &fR17) + 10 : 0;
     int w1 = tw(t1, &fB20);
     if (PT) {
@@ -3810,7 +3811,7 @@ void sendState() {
     c["alarm"] = cfg.alarm; c["alertRead"] = cfg.alertRead; c["rate"] = cfg.rate; c["alarmVol"] = cfg.alarmVol; c["orient"] = cfg.orient; c["analog"] = cfg.analog;
     for (int k = 0; k < LIST_N; k++) { c["qs"][k]["s"] = cfg.sym[k]; c["qs"][k]["n"] = cfg.symName[k]; }
     c["ninaArs"] = cfg.ninaArs; c["ninaName"] = cfg.ninaName; c["ninaAlarm"] = cfg.ninaAlarm; c["ninaDwd"] = cfg.ninaDwd;
-    c["walk"] = cfg.walk; c["buf"] = cfg.buf; c["depHide"] = cfg.depHide;
+    c["walk"] = cfg.walk; c["buf"] = cfg.buf;
     c["aqPlace"] = cfg.aqPlace; c["aqLat"] = String(cfg.aqLat, 4); c["aqLon"] = String(cfg.aqLon, 4); c["aqLed"] = cfg.aqLed;
     JsonArray vs = c["voices"].to<JsonArray>();
     for (int k = 0; k < VOICE_N; k++) { JsonObject v = vs.add<JsonObject>(); v["id"] = VOICE_ID[k]; v["n"] = VOICE_NAME[k]; }
@@ -3915,7 +3916,6 @@ void handleConfig() {
     if (server.hasArg("ninaDwd")) { bool v = server.arg("ninaDwd") == "1"; if (v != cfg.ninaDwd) { cfg.ninaDwd = v; ninaChanged = true; } }
     if (server.hasArg("walk")) cfg.walk = constrain(server.arg("walk").toInt(), 0, 60);
     if (server.hasArg("buf")) cfg.buf = constrain(server.arg("buf").toInt(), 0, 30);
-    if (server.hasArg("depHide")) cfg.depHide = server.arg("depHide") == "1";
     if (server.hasArg("aqPlace")) { String p = server.arg("aqPlace"); p.trim(); if (p.length()) cfg.aqPlace = p.substring(0, 20); }
     if (server.hasArg("aqLat") || server.hasArg("aqLon")) {
       String la = server.hasArg("aqLat") ? server.arg("aqLat") : String(cfg.aqLat, 4), lo = server.hasArg("aqLon") ? server.arg("aqLon") : String(cfg.aqLon, 4);
@@ -4204,10 +4204,15 @@ void otaScreen(const char *title, const String &line, int pct) {
   cur->pushSprite(0, 0);
 }
 
+volatile bool otaBusy = false;  // a firmware update is running: fetchTask pauses
 void setupOta() {
   ArduinoOTA.setHostname(HOSTNAME);
+  // wait up to 10 s for the next piece instead of 1 s: WLAN often stalls longer (Bluetooth shares the radio,
+  // a busy access point); with 1 s the update broke off with "Connection reset by peer"
+  ArduinoOTA.setTimeout(10000);
   if (strlen(OTA_PASSWORD)) ArduinoOTA.setPassword(OTA_PASSWORD);
   ArduinoOTA.onStart([] {
+    otaBusy = true;  // no more downloads (fetchTask)
     stopSpeech();
     tft.setBrightness(max(4, (int)cfg.contrast));
     otaScreen("Update", "Neue Firmware wird geladen", 0);
@@ -4219,6 +4224,7 @@ void setupOta() {
   });
   ArduinoOTA.onEnd([] { otaScreen("Update fertig", "JADE startet neu ...", 100); });
   ArduinoOTA.onError([](ota_error_t e) {
+    otaBusy = false;
     const char *why = e == OTA_AUTH_ERROR ? "Falsches Passwort" : e == OTA_BEGIN_ERROR ? "Kein Platz" :
                       e == OTA_CONNECT_ERROR ? "Verbindung" : e == OTA_RECEIVE_ERROR ? "Empfang" : "Abschluss";
     otaScreen("Update fehlgeschlagen", why, -1);
@@ -4271,9 +4277,12 @@ void fetchOne() {
   }
 }
 
+// Downloads begin 15 s after the start and pause during a firmware update: right after a restart there is enough
+// internal RAM for an update over WLAN (build.sh ota restarts the display first), the downloads would take it
+const unsigned long FETCH_START = 15000;
 void fetchTask(void *) {
   for (;;) {
-    fetchOne();
+    if (!otaBusy && millis() > FETCH_START) fetchOne();
     delay(100);
   }
 }
