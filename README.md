@@ -145,7 +145,7 @@ Wie man die Firmware baut und aufspielt (Arduino CLI, Bibliotheken, Hochladen pe
 Die Seite „Heute vor 25 / 50 / 100 Jahren“ braucht keine Karte, nutzt sie aber, wenn eine steckt (FAT32):
 
 - `/history/MM-DD.json`: Die Ereignisse des Tages von Wikipedia, legt JADE Touch selbst an. So wird jeder Tag nur einmal geladen, auch über Neustarts hinweg.
-- `/history/fallback.txt` (optional): Ereignisse für alle 366 Tage, eine Zeile pro Ereignis im Format `MM-DD|Jahr|Text`, nach Datum sortiert. Die Datei nimmt JADE Touch, wenn Wikipedia nicht erreichbar ist und für den Tag noch nichts auf der Karte liegt. Erzeugen mit `python3 tools/build_history.py` (Python 3 ohne Zusatzpakete, holt dieselben Daten von Wikipedia, etwa 4,5 MB, landet in `history/fallback.txt`), dann auf die Karte in den Ordner `history` kopieren.
+- `/history/fallback.txt` (optional): Ereignisse für alle 366 Tage, eine Zeile pro Ereignis im Format `MM-DD|Jahr|Text`, nach Datum sortiert. Die Datei nimmt JADE Touch, wenn Wikipedia nicht erreichbar ist und für den Tag noch nichts auf der Karte liegt. Erzeugen mit `python3 tools/build_history.py` (Python 3 ohne Zusatzpakete, holt dieselben Daten von Wikipedia, etwa 4,5 MB, landet in `history/fallback.txt`), dann über WLAN hochladen: `curl -F f=@history/fallback.txt http://jade-touch.local/api/history` (dauert etwa eine halbe Minute, eine alte Datei wird ersetzt). Oder die Karte in den Computer stecken und die Datei in den Ordner `history` kopieren.
 
 ## Erste Einrichtung
 

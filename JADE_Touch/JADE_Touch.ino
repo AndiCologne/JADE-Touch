@@ -104,7 +104,7 @@ bool PT = false;                            // portrait
 extern int FOOT_Y;                          // top of the footer (dots, button), see setOrientation
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.7";
+const char *FW_VERSION = "1.7.1";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -4183,6 +4183,51 @@ void handlePhotoUploadDone() {
   { Lock l; for (int i = 0; i < (int)photos.size(); i++) if (photos[i] == upName) photoShow = i; }  // show the new one next
   server.send(200, "text/plain", upName);
 }
+// upload of the offline file for "Heute vor ..." (POST /api/history, multipart, built by tools/build_history.py):
+// written to /history/fallback.tmp, checked (starts with a line "MM-DD|year|text") and then renamed to fallback.txt,
+// so a broken transfer keeps the old file.
+//   curl -F f=@history/fallback.txt http://jade-touch.local/api/history
+File hiFile;
+String hiErr;
+size_t hiSize = 0;
+void handleHistUpload() {
+  HTTPUpload &up = server.upload();
+  String tmp = String(HIST_DIR) + "/fallback.tmp";
+  if (up.status == UPLOAD_FILE_START) {
+    hiErr = ""; hiSize = 0;
+    if (!sdMount()) { hiErr = "Keine Speicherkarte"; return; }
+    if (!SD_MMC.exists(HIST_DIR)) SD_MMC.mkdir(HIST_DIR);
+    hiFile = SD_MMC.open(tmp, FILE_WRITE);
+    if (!hiFile) hiErr = "Speichern nicht möglich";
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (!hiFile || hiErr.length()) return;
+    if (!hiSize) {  // first block: "MM-DD|" at the start
+      const uint8_t *b = up.buf;
+      if (up.currentSize < 7 || !isdigit(b[0]) || !isdigit(b[1]) || b[2] != '-' || !isdigit(b[3]) || !isdigit(b[4]) || b[5] != '|') {
+        hiErr = "Keine fallback.txt (Zeilen MM-DD|Jahr|Text)"; return;
+      }
+    }
+    hiSize += up.currentSize;
+    if (hiSize > 32UL * 1048576) { hiErr = "Datei zu groß"; return; }
+    if (hiFile.write(up.buf, up.currentSize) != up.currentSize) hiErr = "Karte voll?";
+  } else if (up.status == UPLOAD_FILE_END || up.status == UPLOAD_FILE_ABORTED) {
+    if (!hiFile) return;
+    if (up.status == UPLOAD_FILE_ABORTED) hiErr = "Übertragung abgebrochen";
+    if (!hiErr.length() && !hiSize) hiErr = "Leere Datei";
+    hiFile.close();
+    if (!hiErr.length()) {
+      String dst = String(HIST_DIR) + "/fallback.txt";
+      SD_MMC.remove(dst);
+      if (!SD_MMC.rename(tmp, dst)) hiErr = "Umbenennen nicht möglich";
+    }
+    if (hiErr.length()) SD_MMC.remove(tmp);
+  }
+}
+void handleHistUploadDone() {
+  if (!hiErr.length() && !hiSize) hiErr = "Keine Datei";
+  if (hiErr.length()) { server.send(400, "text/plain", hiErr); return; }
+  server.send(200, "text/plain", "fallback.txt gespeichert, " + String(hiSize) + " Bytes");
+}
 void handlePhotoDelete() {  // POST /api/photo/del f=001.jpg
   String n = server.arg("f");
   if (!sdOk || !safePhoto(n) || !SD_MMC.remove(String(PHOTO_DIR) + "/" + n)) { server.send(404, "text/plain", "not found"); return; }
@@ -4408,6 +4453,7 @@ void setup() {
   server.on("/api/photos", HTTP_GET, handlePhotoList);
   server.on("/photo", HTTP_GET, handlePhotoFile);
   server.on("/api/photo", HTTP_POST, handlePhotoUploadDone, handlePhotoUpload);
+  server.on("/api/history", HTTP_POST, handleHistUploadDone, handleHistUpload);
   server.on("/api/photo/del", HTTP_POST, handlePhotoDelete);
   server.on("/wifi", HTTP_POST, handleWifiReset);
   server.on("/api/restart", HTTP_POST, handleRestart);
