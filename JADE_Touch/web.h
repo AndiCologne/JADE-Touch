@@ -210,9 +210,8 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
   <label class="row"><span class="t">Logo<small>Ersetzt „Abfahrten“, z. B. KVB</small></span><input class="f" id="dt" maxlength="8" placeholder="Keins" autocomplete="off"></label>
   <label class="row"><span class="t">Fußweg zur Haltestelle</span><select class="f" id="walk"></select></label>
   <label class="row"><span class="t">Puffer</span><select class="f" id="buf"></select></label>
-  <label class="row"><span class="t">Nicht erreichbare Abfahrten</span><select class="f" id="depHide"><option value="0">Ausgrauen</option><option value="1">Ausblenden</option></select></label>
 </div>
-<p class="foot" id="stopsFoot">Bis zu drei Linien, jeweils an einer Haltestelle in einer Richtung. Angezeigt werden die nächste und die übernächste Abfahrt, mit Echtzeitdaten von Transitous. Abfahrten, die du mit Fußweg und Puffer nicht mehr schaffst, werden ausgegraut oder ausgeblendet. Oben steht, wann du für die nächste erreichbare Bahn losgehen musst („Losgehen in 3 Min.“); bei 0 Minuten Fußweg und Puffer entfällt das.</p>
+<p class="foot" id="stopsFoot">Bis zu drei Linien, jeweils an einer Haltestelle in einer Richtung. Angezeigt werden die nächste und die übernächste Abfahrt, mit Echtzeitdaten von Transitous. Gezeigt werden nur Abfahrten, die du mit Fußweg und Puffer noch schaffst, wenn du jetzt losgehst. Oben steht, wann du für die nächste davon losgehen musst („Losgehen in 3 Min. · 13 um 14:05“); bei 0 Minuten Fußweg und Puffer entfällt das.</p>
 
 <h2>Müllabfuhr (Köln)</h2>
 <div class="group">
@@ -380,7 +379,7 @@ function render(){
    if(!w.options.length){for(let i=0;i<=30;i++)w.add(new Option(i+' Min.',i));for(let i=0;i<=10;i++)b.add(new Option(i+' Min.',i))}
    if(![...w.options].some(o=>o.value==c.walk))w.add(new Option(c.walk+' Min.',c.walk));
    if(![...b.options].some(o=>o.value==c.buf))b.add(new Option(c.buf+' Min.',c.buf));
-   setVal('#walk',c.walk);setVal('#buf',c.buf);setVal('#depHide',c.depHide?1:0)}
+   setVal('#walk',c.walk);setVal('#buf',c.buf)}
   setVal('#aqPlace',c.aqPlace);setVal('#aqLat',c.aqLat.replace('.',','));setVal('#aqLon',c.aqLon.replace('.',','));
   if(document.activeElement!==$('#aqLed'))$('#aqLed').checked=c.aqLed;
   $('#wl').textContent=c.wl||'Keine Adresse';
@@ -555,7 +554,6 @@ $('#nb').oninput=paintRange;
 $('#dt').onchange=()=>save({dt:$('#dt').value.trim()},'Logo gespeichert');
 $('#walk').onchange=()=>save({walk:$('#walk').value},'Fußweg: '+$('#walk').value+' Min.');
 $('#buf').onchange=()=>save({buf:$('#buf').value},'Puffer: '+$('#buf').value+' Min.');
-$('#depHide').onchange=()=>save({depHide:$('#depHide').value},'Nicht erreichbare Abfahrten: '+$('#depHide').selectedOptions[0].text);
 $('#aqLed').onchange=()=>save({aqLed:$('#aqLed').checked?1:0},$('#aqLed').checked?'LED zeigt die Luftqualität':'LED für Luftqualität aus');
 $('#aqFromWx').onclick=()=>save({aqPlace:st.cfg.place,aqLat:st.cfg.lat,aqLon:st.cfg.lon},'Standort übernommen: '+st.cfg.place);
 ['#wst','#wno'].forEach(k=>{$(k).oninput=()=>wEdit=true;$(k).onchange=wasteLookup;$(k).onkeydown=ev=>{if(ev.key==='Enter')$(k).blur()}});
