@@ -10,7 +10,8 @@ struct Quote {
 
 // One departure board row: a stop platform (fixes the direction) and a line
 struct Stop { String id, line, name, to; };
-struct Departures { bool has = false; unsigned long okMs = 0; String err; uint8_t n = 0; time_t t[4]; };
+const int DEP_MAX = 6;  // departures kept per stop: enough to show two reachable ones when the walk hides the next few
+struct Departures { bool has = false; unsigned long okMs = 0; String err; uint8_t n = 0; time_t t[DEP_MAX]; };
 
 struct DslData { bool has = false; float down = 0, up = 0; unsigned long okMs = 0; String err; };
 const int WX_DAYS = 5;
@@ -38,6 +39,28 @@ struct NinaData {  // NINA warning (Bundesamt für Bevölkerungsschutz) for the 
   bool has = false; unsigned long okMs = 0; String err;
   bool active = false, test = false; uint8_t n = 0;  // n = number of current warnings
   String id, key, head, text, sev, provider, time;
+};
+
+// "Heute vor 25 / 50 / 100 Jahren": one event of the German Wikipedia per period
+const int HIST_N = 3;
+struct HistData {
+  bool has = false; unsigned long okMs = 0; String err;
+  long day = -1;          // day the events are for (today())
+  bool offline = false;   // from the card (older download or fallback.txt) because Wikipedia was not reachable
+  String src;             // where they came from, for the web interface
+  int year[HIST_N] = {};  // 0: no event within 3 years of the wanted one
+  String text[HIST_N];
+};
+
+// the screens of that page (period, text part, display time), see histScreens()
+const int HIST_SCR = 12;
+struct HistScreens { int n = 0; int8_t k[HIST_SCR], part[HIST_SCR], parts[HIST_SCR]; unsigned long ms[HIST_SCR]; };
+
+// air quality (Open-Meteo, European Air Quality Index)
+struct AirData {
+  bool has = false; unsigned long okMs = 0; String err;
+  int aqi = -1; float pm25 = 0, pm10 = 0, no2 = 0, o3 = 0;  // pollutants in µg/m³
+  String time;  // time of the values, hh:mm
 };
 
 // touch gesture state
