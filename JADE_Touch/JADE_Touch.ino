@@ -487,6 +487,7 @@ void fontSafe(String &t) {
     for (unsigned k = 1; k < len; k++) cp = cp << 6 | (s[i + k] & 0x3F);
     if (cp < 0x20 || cp == 0x7F) o += ' ';                              // line breaks, tabs
     else if (cp == 0xAD) {}                                             // soft hyphen
+    else if (cp == 0xB5) o += 'u';                                      // micro sign: the only Latin-1 letter the fonts lack
     else if (cp < 0x100) o.concat(s + i, len);                          // ASCII and Latin-1: in the fonts
     else if (cp < 0x180) o += EXT_A[cp - 0x100];
     else if (cp >= 0x218 && cp <= 0x21B) o += "SsTt"[cp - 0x218];      // Romanian Ș ș Ț ț
@@ -1184,7 +1185,6 @@ String depText(int i, const char *sep = "  ") {  // unreachable departures in br
 // fetched once a day. Without internet: the last download for this day, else /history/fallback.txt (MM-DD|year|text,
 // made by tools/build_history.py).
 const int HIST_AGO[HIST_N] = {25, 50, 100};
-const int HIST_NEAR = 3;  // without an event in the exact year: the nearest year up to 3 years off
 const char *HIST_DIR = "/history";
 int histPos = 0;          // screen of the page being shown (period and text part), see histScreens
 
@@ -1195,17 +1195,27 @@ struct PsramAllocator : ArduinoJson::Allocator {  // JsonDocument memory in PSRA
   static Allocator *instance() { static PsramAllocator a; return &a; }
 };
 
-// Reads a stream in blocks for ArduinoJson (which asks for one byte at a time: slow on TLS and on the card)
+// Reads a stream in blocks for ArduinoJson (which asks for one byte at a time: slow on TLS and on the card).
+// Waits for data itself: on the TLS client readBytes() gives up at once when nothing has arrived yet (read() returns -1),
+// which would look like the end of the answer in the middle of a large download.
 struct BlockReader {
   Stream &s;
   uint8_t b[1024];
   int n = 0, i = 0;
-  explicit BlockReader(Stream &st) : s(st) {}
+  unsigned long timeoutMs;
+  explicit BlockReader(Stream &st, unsigned long to = 15000) : s(st), timeoutMs(to) {}
   int read() {
     if (i >= n) {
-      i = 0;
-      n = s.readBytes(b, sizeof b);  // waits up to the stream timeout
-      if (n <= 0) { n = 0; return -1; }
+      i = n = 0;
+      for (unsigned long t0 = millis(); n <= 0;) {
+        int a = s.available();
+        if (a > 0) n = s.readBytes(b, min(a, (int)sizeof b));  // only what is there: no waiting inside
+        if (n <= 0) {
+          n = 0;
+          if (millis() - t0 > timeoutMs) return -1;  // nothing more: end of the stream
+          delay(2);
+        }
+      }
     }
     return b[i++];
   }
@@ -1290,22 +1300,21 @@ bool histFallback(const char *mmdd, JsonDocument &d) {
   return ev.size() > 0;
 }
 
-// per period: the event in the year wanted, else the nearest year up to HIST_NEAR off; of several the shortest text
-// (fits the display best)
+// per period: an event in exactly that year (of several the shortest text, it fits the display best);
+// without one the period is left out (year 0)
 void histPick(JsonArrayConst ev, int yearNow, HistData &h) {
   for (int k = 0; k < HIST_N; k++) {
-    int want = yearNow - HIST_AGO[k], bestD = HIST_NEAR + 1;
+    int want = yearNow - HIST_AGO[k];
     size_t bestLen = 0;
     const char *best = nullptr;
     for (JsonObjectConst o : ev) {
-      int y = o["year"] | 0, dist = abs(y - want);
       const char *t = o["text"] | "";
       size_t len = strlen(t);
-      if (!y || !len || dist > HIST_NEAR) continue;
-      if (dist < bestD || (dist == bestD && len < bestLen)) { bestD = dist; bestLen = len; best = t; h.year[k] = y; }
+      if ((o["year"] | 0) != want || !len) continue;
+      if (!best || len < bestLen) { bestLen = len; best = t; }
     }
     h.text[k] = best ? String(best) : String("");
-    if (!best) h.year[k] = 0;
+    h.year[k] = best ? want : 0;
     typographyToLatin1(h.text[k]);
     fontSafe(h.text[k]);
   }
@@ -3280,12 +3289,20 @@ void pageQr() {
   txt(WiFi.localIP().toString(), x, 176, &fR14, C_LBL);
 }
 
-// ---- Heute vor 25 / 50 / 100 Jahren: one period per screen. A text that does not fit even in the small font is
-// split into parts ("1/2"). The screens follow each other on their own; a tap goes to the next one.
+// ---- Heute vor 25 / 50 / 100 Jahren: one period per screen, periods without an event are left out (and the whole page
+// when there is none). A text that does not fit even in the small font is split into parts ("1/2"). The screens follow
+// each other on their own; a tap goes to the next one.
 const int HIST_TOP = 46;
 int histBottom() { return H - 40; }
 static const lgfx::IFont *const HIST_FONT[] = {&fR20, &fR17, &fR14};
 int histPitch(const lgfx::IFont *f) { G->setFont(f); return G->fontHeight() * 4 / 5 + 2; }
+// line buffer of histScreens and pageHist (never used at the same time), in PSRAM: internal RAM is scarce
+String *histLineBuf() {
+  static String *b = nullptr;
+  if (!b && (b = (String *)ps_malloc(sizeof(String) * TEXT_MAX)))
+    for (int i = 0; i < TEXT_MAX; i++) new (&b[i]) String();
+  return b;
+}
 
 // lines of period k in the largest font in which the whole text fits on one screen, else in the smallest one (parts)
 int histLines(int k, String *lines, int &font) {
@@ -3306,8 +3323,9 @@ const HistScreens &histScreens() {
   if (hist.okMs == lastOk && W == lastW && cfg.secs[P_HIST] == lastSecs) return s;
   lastOk = hist.okMs; lastW = W; lastSecs = cfg.secs[P_HIST];
   s.n = 0;
-  static String lines[TEXT_MAX];
-  for (int k = 0; k < HIST_N && hist.has; k++) {
+  String *lines = histLineBuf();
+  for (int k = 0; k < HIST_N && hist.has && lines; k++) {
+    if (!hist.year[k]) continue;  // no event in exactly that year
     int font, n = histLines(k, lines, font), per = (histBottom() - HIST_TOP) / histPitch(HIST_FONT[font]);
     int parts = max(1, (n + per - 1) / per), words = 1;
     for (unsigned i = 0; i < hist.text[k].length(); i++) words += hist.text[k][i] == ' ';
@@ -3335,31 +3353,39 @@ void pageHist() {
   time_t now = time(nullptr);
   struct tm l;
   localtime_r(&now, &l);
-  int want = l.tm_year + 1900 - HIST_AGO[k], ago = year ? l.tm_year + 1900 - year : HIST_AGO[k];
-  // label: blue for the exact year, orange when the event is from a neighbouring year ("vor 27 Jahren")
-  bool exact = !year || year == want;
   String right = year ? String(year) : String("");
   if (s.parts[pos] > 1) right += "  " + String(s.part[pos] + 1) + "/" + s.parts[pos];
   int room = LW - tw(right, &fR17) - 12 - 20;  // for the label text, beside year and part
-  String badge = String(k || pos ? "VOR " : "HEUTE VOR ") + ago + " JAHREN";
+  String badge = String(pos ? "VOR " : "HEUTE VOR ") + HIST_AGO[k] + " JAHREN";
   const lgfx::IFont *bf = &fB14;
-  if (tw(badge, bf) > room) badge = "VOR " + String(ago) + " JAHREN";
+  if (tw(badge, bf) > room) badge = "VOR " + String(HIST_AGO[k]) + " JAHREN";
   if (tw(badge, bf) > room) bf = &fB11;
   int w = tw(badge, bf) + 20;
-  G->fillSmoothRoundRect(14, 10, w, 26, 7, exact ? C_BLUE : C_ORANGE);
-  txt(badge, 24, bf == &fB14 ? 29 : 28, bf, exact ? C_LBL : C_INK);
+  G->fillSmoothRoundRect(14, 10, w, 26, 7, C_BLUE);
+  txt(badge, 24, bf == &fB14 ? 29 : 28, bf, C_LBL);
   txtR(right, XR, 29, &fR17, C_SEC);
-  if (!year) {
-    txtC("Kein Ereignis", XC, 112 + DY, &fB20, C_LBL);
-    txtC("zwischen " + String(want - HIST_NEAR) + " und " + String(want + HIST_NEAR), XC, 142 + DY, &fR14, C_SEC);
-    return;
-  }
-  static String lines[TEXT_MAX];
+  String *lines = histLineBuf();
+  if (!year || !lines) { txtC("Heute kein Ereignis", XC, 120 + DY, &fB20, C_SEC); return; }  // page is hidden then
   int font, n = histLines(k, lines, font), lh = histPitch(HIST_FONT[font]), per = (histBottom() - HIST_TOP) / lh;
   int first = s.part[pos] * per, cnt = min(per, n - first);
   // a short text sits a little above the middle, like the joke and the quote
   int y = HIST_TOP + (s.parts[pos] > 1 ? 0 : max(0, (histBottom() - HIST_TOP - cnt * lh) / 3)) + lh * 3 / 4;
   for (int i = first; i < first + cnt; i++, y += lh) txt(lines[i], 14, y, HIST_FONT[font], C_LBL);
+}
+
+// "µg/m³" at x (baseline y); returns the width. FreeUniversal has every Latin-1 character except µ (U+00B5), so it is
+// drawn: a "u" whose left stem goes on below the baseline (a copy of the middle of the stem, clipped to the left half)
+int ugm3(int x, int y, const lgfx::IFont *f, uint32_t col) {
+  txt("u", x, y, f, col);
+  G->setFont(f);
+  int uw = G->textWidth("u"), s = max(3, (int)G->fontHeight() / 4), d = max(2, s / 2 + 1);
+  int32_t cx, cy, cw, ch;
+  G->getClipRect(&cx, &cy, &cw, &ch);
+  G->setClipRect(x, y + 1, max(1, uw / 2 - 1), d);
+  txt("u", x, y + s, f, col);
+  G->setClipRect(cx, cy, cw, ch);
+  txt("g/m\xC2\xB3", x + uw, y, f, col);
+  return uw + tw("g/m\xC2\xB3", f);
 }
 
 // ---- Luftqualität: index as a number, traffic light bar with the six classes, class name, the four pollutants
@@ -3396,9 +3422,12 @@ void pageAir() {
     txt(LBL[i], x, y, &fR14, C_SEC);
     String s = fmtNum(val[i], val[i] < 100 ? 1 : 0, false);
     txt(s, x, y + 24, &fB20, C_LBL);
-    if (PT) txt("µg/m³", x + tw(s, &fB20) + 4, y + 24, &fR11, C_SEC);
+    if (PT) ugm3(x + tw(s, &fB20) + 4, y + 24, &fR11, C_SEC);
   }
-  if (!PT) txt("Schadstoffe in µg/m³", 14, 194, &fR11, C_SEC);  // landscape: the unit once, below the columns
+  if (!PT) {  // landscape: the unit once, below the columns
+    txt("Schadstoffe in ", 14, 194, &fR11, C_SEC);
+    ugm3(14 + tw("Schadstoffe in ", &fR11), 194, &fR11, C_SEC);
+  }
 }
 
 void sparkline(const Quote &q, int x0, int y0, int w, int h, uint32_t col) {
@@ -3650,6 +3679,7 @@ void pageSummary(int i, String &value, String &status, bool &error) {
     value = "";
     for (int k = 0; k < HIST_N && hist.has; k++)
       if (hist.year[k]) { value = String(hist.year[k]) + ": " + hist.text[k]; break; }
+    if (hist.has && !value.length()) value = "Heute kein Ereignis vor genau 25, 50 oder 100 Jahren, Seite erscheint nicht";
     return;
   }
   else if (i == P_QUOTE) { String q, src; quoteToday(q, src); value = q + " (" + src + ")"; status = ""; error = false; return; }
@@ -4211,6 +4241,7 @@ bool pageOn(int p) {
   if (p == P_BREAK) return brk.active && millis() - brk.since < BREAK_MAX;  // only while there is breaking news
   if (p == P_NINA) return nina.active;                                     // only while there is a warning
   if (p == P_PHOTO) return !photos.empty();                                 // only with photos on the card
+  if (p == P_HIST) return !hist.has || hist.year[0] || hist.year[1] || hist.year[2];  // not on days without an event
   return true;
 }
 
