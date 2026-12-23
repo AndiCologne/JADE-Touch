@@ -18,6 +18,7 @@
 #include <WiFiManager.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include "shuffle.h"
 #include <Wire.h>
 #include <SD_MMC.h>
 #include <vector>
@@ -104,7 +105,7 @@ bool PT = false;                            // portrait
 extern int FOOT_Y;                          // top of the footer (dots, button), see setOrientation
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.7.1";
+const char *FW_VERSION = "1.7.2";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -358,6 +359,7 @@ bool sdOk = false, sd4bit = false;  // microSD card mounted, with 4 data lines
 const char *PHOTO_DIR = "/Photos";  // Bilderrahmen: the JPEGs in this folder of the card, in name order
 std::vector<String> photos;
 int photoShow = 0;                  // photo shown, moves on each time the page appears
+Shuffle photoMix;                   // random order, every photo once per round; kept in the flash
 uint32_t photosVer = 0;             // changes whenever the list changes (for the picture cache)
 uint32_t memBlockMin = UINT32_MAX;  // smallest "largest free block" since the start (for /api/state)
 NinaData nina;
@@ -3595,6 +3597,7 @@ bool isNight() {
 
 unsigned long wakeUntil = 0;  // a touch lights the display for a while at night
 bool displayDark = false;
+uint8_t cyclesLeft = 1;       // runs through all pages until standby, set in setup()
 bool asleep = false;          // standby: backlight off, the LED breathes, a noise or a touch wakes the display
 void applyBrightness(bool force) {
   static int last = -1;
@@ -3823,7 +3826,7 @@ void sendState() {
   s["heapBlockMin"] = memBlockMin == UINT32_MAX ? ESP.getMaxAllocHeap() : memBlockMin;
   { JsonArray t = s["touch"].to<JsonArray>(); for (int v : touchRaw) t.add(v); s["rot"] = tft.getRotation(); }
   s["psram"] = ESP.getFreePsram(); s["reset"] = (int)esp_reset_reason(); s["up"] = millis() / 1000; s["ssid"] = WiFi.SSID(); s["host"] = HOSTNAME; s["speaking"] = ttsState;
-  s["asleep"] = asleep;
+  s["asleep"] = asleep; s["cycLeft"] = cyclesLeft;
   s["sd"] = sdOk ? String(sdType()) + ", " + String((uint32_t)(SD_MMC.cardSize() / 1048576ULL)) + " MB" : String("keine Karte");
   String out;
   serializeJson(d, out);
@@ -3880,7 +3883,7 @@ void handleConfig() {
     if (server.hasArg("fb")) cfg.fallback = server.arg("fb") == "1";
     if (server.hasArg("sby")) cfg.sby = server.arg("sby") == "1";
     if (server.hasArg("sens")) cfg.sens = constrain(server.arg("sens").toInt(), 0, 10);
-    if (server.hasArg("cyc")) cfg.cycles = constrain(server.arg("cyc").toInt(), 1, 10);
+    if (server.hasArg("cyc")) { cfg.cycles = constrain(server.arg("cyc").toInt(), 1, 10); cyclesLeft = cfg.cycles; }
     if (server.hasArg("alarm")) cfg.alarm = server.arg("alarm") == "1";
     if (server.hasArg("alertRead")) cfg.alertRead = server.arg("alertRead") == "1";
     if (server.hasArg("orient")) { cfg.orient = constrain(server.arg("orient").toInt(), 0, 3); orientChanged = true; }
@@ -4082,6 +4085,26 @@ bool photoName(const String &n) {  // a JPEG, not a hidden file (the Mac leaves 
   l.toLowerCase();
   return !l.startsWith(".") && (l.endsWith(".jpg") || l.endsWith(".jpeg"));
 }
+void nextPhoto() {  // choose the photo for the next time the page appears
+  Lock l;
+  photoShow = max(0, photoMix.next(photos, esp_random));
+}
+void photoShown() {  // the photo is on the display: remember it, also across a restart
+  Lock l;
+  if (!photoMix.shown(photos, photoShow)) return;
+  Preferences pr;
+  pr.begin("jade", false);
+  pr.putULong64("photoMix", (uint64_t)photoMix.seed << 32 | photoMix.pos);
+  pr.end();
+}
+void loadPhotoMix() {
+  Preferences pr;
+  pr.begin("jade", true);
+  uint64_t v = pr.getULong64("photoMix", 0);
+  pr.end();
+  photoMix.seed = v ? (uint32_t)(v >> 32) : esp_random();
+  photoMix.pos = (uint32_t)v;
+}
 void scanPhotos() {
   std::vector<String> list;
   if (sdMount()) {
@@ -4099,6 +4122,7 @@ void scanPhotos() {
   Lock l;
   photos = list;
   photosVer++;
+  nextPhoto();
 }
 bool safePhoto(const String &n) { return n.length() && n.length() < 64 && n.indexOf('/') < 0 && n.indexOf("..") < 0 && photoName(n); }
 
@@ -4361,11 +4385,13 @@ void setup() {
   rgbLedWrite(LED_PIN, 0, 0, 0);
   tft.init();
   loadConfig();
+  cyclesLeft = cfg.cycles;
   setOrientation();
   applyBrightness(true);
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   pinMode(TP_RST, OUTPUT); digitalWrite(TP_RST, LOW); delay(10); digitalWrite(TP_RST, HIGH);
   setupAudio();
+  loadPhotoMix();
   scanPhotos();
   Serial.println(sdOk ? String("microSD: ") + sdType() + ", " + (uint32_t)(SD_MMC.cardSize() / 1048576ULL) + " MB, " + (sd4bit ? "4 Bit" : "1 Bit")
                            : String("microSD: keine Karte"));
@@ -4497,7 +4523,8 @@ unsigned long textStart = 0;
 void pageShown(int p) {  // called whenever a new page appears
   static int last = -1;
   if (last == P_PROMI && p != P_PROMI && promiCount() > 0) promiShow = (promiShow + 1) % promiCount();  // next time the next person
-  if (last == P_PHOTO && p != P_PHOTO && !photos.empty()) photoShow = (photoShow + 1) % (int)photos.size();  // and the next photo
+  if (last == P_PHOTO && p != P_PHOTO) nextPhoto();  // and the next photo
+  if (p == P_PHOTO) photoShown();
   last = p;
   if (p != P_TTT) ttt.on = false;  // leaving the game ends it
   if (p != detailPage) detailPage = -1;
@@ -4507,7 +4534,6 @@ void pageShown(int p) {  // called whenever a new page appears
 }
 
 // ---- standby ----
-uint8_t cyclesLeft = 1;           // runs through all pages until standby
 unsigned long sleptAt = 0;
 
 void breathe() {  // the rear LED breathes calmly while the display sleeps (about 12 breaths a minute)
@@ -4663,7 +4689,9 @@ void loop() {
       shownAt = lastDraw = millis();
     } else if (abs(dx) < 15 && abs(dy) < 15 && curPage == P_PHOTO && photos.size() > 1) {  // picture frame: the next photo
       stopSpeech();
-      photoShow = (photoShow + 1) % (int)photos.size();
+      photoShown();  // also if it came by swiping or an alert
+      nextPhoto();
+      photoShown();
       renderFrame(cur, curPage);
       cur->pushSprite(0, 0);
       shownAt = lastDraw = millis();

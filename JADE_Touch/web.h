@@ -137,7 +137,7 @@ box-shadow:0 8px 24px rgba(0,0,0,.14);transition:opacity .25s,transform .35s cub
   <label class="row link" id="uplRow" style="cursor:pointer">Fotos hinzufügen<input type="file" id="upl" accept="image/*" multiple hidden></label>
 </div>
 <div class="thumbs" id="thumbs"></div>
-<p class="foot">Die Seite „Bilderrahmen“ zeigt die Fotos aus dem Ordner „Photos“ der Speicherkarte nacheinander, bei jedem Durchlauf das nächste; Antippen auf dem Display blättert weiter. Beim Hinzufügen verkleinert das Handy die Fotos auf 640 Pixel, bevor sie übertragen werden. Das blau umrandete Foto kommt als Nächstes.</p>
+<p class="foot">Die Seite „Bilderrahmen“ zeigt die Fotos aus dem Ordner „Photos“ der Speicherkarte in zufälliger Reihenfolge, bei jedem Durchlauf ein anderes; erst wenn alle gezeigt wurden, beginnt eine neue Runde. Antippen auf dem Display blättert weiter. Beim Hinzufügen verkleinert das Handy die Fotos auf 640 Pixel, bevor sie übertragen werden. Das blau umrandete Foto kommt als Nächstes.</p>
 
 <h2>Standby</h2>
 <div class="group">
