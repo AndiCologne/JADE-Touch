@@ -105,7 +105,7 @@ bool PT = false;                            // portrait
 extern int FOOT_Y;                          // top of the footer (dots, button), see setOrientation
 const char *HOSTNAME = "jade-touch";
 const char *AP_NAME = "JADE-Touch-Setup";
-const char *FW_VERSION = "1.7.2";
+const char *FW_VERSION = "1.7.3";
 const char *TZ_BERLIN = "CET-1CEST,M3.5.0,M10.5.0/3";
 const unsigned long DSL_EVERY = 10UL * 60000, WX_EVERY = 10UL * 60000, QUOTE_EVERY = 2UL * 60000, DEP_EVERY = 60000, WASTE_EVERY = 3UL * 3600000,
                     NET_EVERY = 30000, NEWS_EVERY = 15UL * 60000, RETRY = 60000;
@@ -3294,7 +3294,7 @@ void pageQr() {
 
 // ---- Heute vor 25 / 50 / 100 Jahren: one period per screen, periods without an event are left out (and the whole page
 // when there is none). A text that does not fit even in the small font is split into parts ("1/2"). The screens follow
-// each other on their own; a tap goes to the next one.
+// each other on their own, sliding like pages; a tap or a swipe goes to the next one. A part that goes on ends with "...".
 const int HIST_TOP = 46;
 int histBottom() { return H - 40; }
 static const lgfx::IFont *const HIST_FONT[] = {&fR20, &fR17, &fR14};
@@ -3314,8 +3314,23 @@ int histLines(int k, String *lines, int &font) {
     int per = (histBottom() - HIST_TOP) / histPitch(HIST_FONT[font]);
     if (wrap(hist.text[k], LW, font < 2 ? per : TEXT_MAX, lines, n, HIST_FONT[font]) && n <= per) return n;
   }
+  // parts: every part but the last fills the screen and ends with "..."; the next one starts with the first word left out
   font = 2;
-  return n;
+  int per = (histBottom() - HIST_TOP) / histPitch(HIST_FONT[font]), total = 0;
+  String rest = hist.text[k];
+  while (rest.length() && total + per <= TEXT_MAX) {
+    bool all = wrap(rest, LW, per, lines + total, n, HIST_FONT[font]);
+    total += n;
+    if (all || n < per || !lines[total - 1].endsWith(" ...")) break;
+    int shown = -3, i = 0;  // characters shown, without spaces and without the "..."
+    for (int l = total - n; l < total; l++)
+      for (unsigned c = 0; c < lines[l].length(); c++) shown += lines[l][c] != ' ';
+    if (shown <= 0) break;
+    for (; i < (int)rest.length() && shown > 0; i++) shown -= rest[i] != ' ';
+    rest = rest.substring(i);
+    rest.trim();
+  }
+  return total;
 }
 
 // the screens of the page: period, part and display time. Remembers the result until the text or the size changes.
@@ -3330,13 +3345,16 @@ const HistScreens &histScreens() {
   for (int k = 0; k < HIST_N && hist.has && lines; k++) {
     if (!hist.year[k]) continue;  // no event in exactly that year
     int font, n = histLines(k, lines, font), per = (histBottom() - HIST_TOP) / histPitch(HIST_FONT[font]);
-    int parts = max(1, (n + per - 1) / per), words = 1;
-    for (unsigned i = 0; i < hist.text[k].length(); i++) words += hist.text[k][i] == ' ';
-    // the set time per period, or as long as it takes to read (about 180 words a minute), shared by the parts
-    unsigned long t = max(cfg.secs[P_HIST] * 1000UL, words * 60000UL / 180 + 2000);
+    int parts = max(1, (n + per - 1) / per);
     for (int p = 0; p < parts && s.n < HIST_SCR; p++, s.n++) {
       s.k[s.n] = k; s.part[s.n] = p; s.parts[s.n] = parts;
-      s.ms[s.n] = max(5000UL, t / parts);
+      // as long as it takes to read this part (about 180 words a minute), at least its share of the set time
+      int words = 0;
+      for (int i = p * per; i < min(n, (p + 1) * per); i++) {
+        words++;
+        for (unsigned c = 0; c < lines[i].length(); c++) words += lines[i][c] == ' ';
+      }
+      s.ms[s.n] = max(max(5000UL, cfg.secs[P_HIST] * 1000UL / parts), words * 60000UL / 180 + 2000);
     }
   }
   if (!s.n) { s.n = 1; s.k[0] = 0; s.part[0] = 0; s.parts[0] = 1; s.ms[0] = cfg.secs[P_HIST] * 1000UL; }
@@ -4520,6 +4538,21 @@ unsigned long pageMs(int p) {  // how long a page stays
 bool textManual = false;     // the text view of breaking news / a warning was changed by a tap: no more automatic switching
 unsigned long textStart = 0;
 
+// screen of "Heute vor ..." next to the one being shown, -1: none (then a swipe changes the page)
+int histNeighbour(int dir) {
+  if (curPage != P_HIST || !hist.has) return -1;
+  Lock l;
+  int to = histPos + dir;
+  return to >= 0 && to < histScreens().n ? to : -1;
+}
+
+void slideHist() {  // the screen histPos slides in like a new page
+  renderFrame(nxt, P_HIST);
+  animate(0, -W);
+  std::swap(cur, nxt);
+  pushFooter();
+}
+
 void pageShown(int p) {  // called whenever a new page appears
   static int last = -1;
   if (last == P_PROMI && p != P_PROMI && promiCount() > 0) promiShow = (promiShow + 1) % promiCount();  // next time the next person
@@ -4643,7 +4676,14 @@ void loop() {
     if (!dragging && abs(dx) > 12 && abs(dx) > abs(dy)) dragging = true;
     if (dragging) {
       int dir = dx < 0 ? 1 : -1;
-      if (dir != dragDir) { dragDir = dir; renderFrame(nxt, stepPage(curPage, dir)); }
+      if (dir != dragDir) {
+        dragDir = dir;
+        int keep = histPos, to = histNeighbour(dir);  // "Heute vor ...": its screens are swiped through like pages
+        if (to >= 0) histPos = to;
+        else if (curPage != P_HIST) keep = histPos = 0;  // the page always starts with its first screen
+        renderFrame(nxt, to >= 0 ? curPage : stepPage(curPage, dir));
+        histPos = keep;
+      }
       composite(constrain(dx, -W, W));
     }
   } else if (!down && touch.down) {
@@ -4656,6 +4696,15 @@ void loop() {
         stopSpeech();
         animate(dx, dx < 0 ? -W : W);
         std::swap(cur, nxt);
+        int to = histNeighbour(dragDir);
+        if (to >= 0) {  // stays on the page, the remaining screens keep their time
+          pushFooter();
+          Lock l;
+          histPos = to;
+          textStart = shownAt = millis() - histMsBefore(histPos);
+          lastDraw = millis();
+          return;
+        }
         curPage = stepPage(curPage, dragDir);
         pushFooter();
         pageShown(curPage);
@@ -4706,8 +4755,7 @@ void loop() {
         histPos = (histPos + 1) % histScreens().n;
         textStart = shownAt = millis() - histMsBefore(histPos);  // the remaining screens keep their time
       }
-      renderFrame(cur, curPage);
-      cur->pushSprite(0, 0);
+      slideHist();
       lastDraw = millis();
     } else if (abs(dx) < 15 && abs(dy) < 15 && (curPage == P_BREAK || curPage == P_NINA)) {
       // tap on breaking news or a warning: headline view <-> whole text (speech goes on)
@@ -4806,6 +4854,7 @@ void loop() {
       if (cyclesLeft <= 1) { goToSleep(); return; }
       cyclesLeft--;
     }
+    if (nx == P_HIST) histPos = 0;  // before drawing, otherwise the last screen of the previous time slides in
     if (curPage < 0 || nx == curPage) { renderFrame(cur, nx); cur->pushSprite(0, 0); }
     else { renderFrame(nxt, nx); dragDir = 1; animate(0, -W); std::swap(cur, nxt); pushFooter(); }
     curPage = nx;
@@ -4825,13 +4874,15 @@ void loop() {
   }
 
   // "Heute vor ...": the screens (periods, text parts) follow each other within the display time of the page
-  if (curPage == P_HIST) {
-    Lock l;
-    const HistScreens &hs = histScreens();
-    unsigned long e = millis() - textStart;
+  if (curPage == P_HIST && !touch.down) {
     int want = 0;
-    while (want < hs.n - 1 && e >= hs.ms[want]) { e -= hs.ms[want]; want++; }
-    if (want != histPos) { histPos = want; redrawNow = true; }
+    {
+      Lock l;
+      const HistScreens &hs = histScreens();
+      unsigned long e = millis() - textStart;
+      while (want < hs.n - 1 && e >= hs.ms[want]) { e -= hs.ms[want]; want++; }
+    }
+    if (want != histPos) { histPos = want; slideHist(); lastDraw = millis(); }
   }
 
   if (pendingRead >= 0 && !ttsState) {  // automatic reading of the page just shown
